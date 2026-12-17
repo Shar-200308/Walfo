@@ -138,21 +138,46 @@ def generate_next_user_id():
     return str(next_id).zfill(8)
 
 
-def _send_email_async(subject: str, message: str, recipient_email: str):
-    """Send an email in a background daemon thread so HTTP requests respond in milliseconds."""
-    def _worker():
+def _send_email_async(subject: str, message: str, recipient_email: str, *, wait: bool = True) -> bool:
+    """
+    Dispatch an email and return whether delivery succeeded.
+    OTP flows default to wait=True so provider rejections/failures are reported instead of silently swallowed.
+    """
+    def _worker() -> bool:
         try:
             print(f"[Walfo OTP Dispatch] Sending '{subject}' to {recipient_email}...")
-            send_mail(
+            sent = send_mail(
                 subject,
                 message,
                 settings.DEFAULT_FROM_EMAIL,
                 [recipient_email],
+                fail_silently=False,
             )
+            if sent < 1:
+                print(f"[Email Delivery Failed] Backend delivered 0 messages for '{subject}' to {recipient_email}.")
+                return False
+            return True
         except Exception as e:
             print(f"[Email Background Send Error]: {e}")
+            return False
+
+    if wait:
+        return _worker()
 
     threading.Thread(target=_worker, daemon=True).start()
+    return True
+
+
+def _issue_and_send_otp(email: str, subject: str, build_body) -> bool:
+    """Create a fresh OTP entry for email, send it, and roll back the entry if delivery fails."""
+    CurrentWork.objects.filter(email__iexact=email).delete()
+    otp = _generate_otp()
+    CurrentWork.objects.create(email=email, otp=otp)
+    sent = _send_email_async(subject, build_body(otp), email)
+    if not sent:
+        CurrentWork.objects.filter(email__iexact=email).delete()
+        return False
+    return True
 
 
 def _attach_inline_jpeg(msg: EmailMultiAlternatives, img_bytes: bytes, cid: str, filename: str):
@@ -195,15 +220,20 @@ def createUser(request):
                 "message": "User already exists",
             })
         else:
-            CurrentWork.objects.filter(email__iexact=email).delete()
-            otp = _generate_otp()
-            CurrentWork.objects.create(email=email, otp=otp)
-            _send_email_async(
+            sent = _issue_and_send_otp(
+                email,
                 'Your Walfo account verification code',
-                f'Your Walfo account verification code is {otp}\n\n'
-                f'This code expires in {OTP_EXPIRY_MINUTES} minutes.',
-                email
+                lambda otp: (
+                    f'Your Walfo account verification code is {otp}\n\n'
+                    f'This code expires in {OTP_EXPIRY_MINUTES} minutes.'
+                ),
             )
+            if not sent:
+                return Response({
+                    "status": False,
+                    "status_code": 503,
+                    "message": "Unable to deliver OTP email right now. Please check email service configuration or try again later.",
+                }, status=503)
 
             response_details.update({
                 "status": True,
@@ -286,7 +316,8 @@ def verifyOtp(request):
                 "all your important documents in one place.\n\n"
                 "If you have any questions or need support, feel free to reach out.\n\n"
                 "Best regards,\nThe Walfo Team",
-                email
+                email,
+                wait=False,
             )
             otp_entry.delete()
 
@@ -395,14 +426,20 @@ def verify_face_and_send_otp(request):
         user.face_descriptor = json.dumps(input_descriptor)
         user.save()
 
-        CurrentWork.objects.filter(email__iexact=email).delete()
-        otp = _generate_otp()
-        CurrentWork.objects.create(email=email, otp=otp)
-        _send_email_async(
+        sent = _issue_and_send_otp(
+            email,
             'Your Walfo OTP Code',
-            f'Your login OTP code is: {otp}\n\nThis code expires in {OTP_EXPIRY_MINUTES} minutes.',
-            email
+            lambda otp: (
+                f'Your login OTP code is: {otp}\n\n'
+                f'This code expires in {OTP_EXPIRY_MINUTES} minutes.'
+            ),
         )
+        if not sent:
+            return Response({
+                "status": False,
+                "status_code": 503,
+                "message": "Face registered, but unable to deliver OTP email right now. Please try logging in again later.",
+            }, status=503)
 
         return Response({
             "status": True,
@@ -435,14 +472,20 @@ def verify_face_and_send_otp(request):
                 user.face_image = face_image
                 user.save()
 
-            CurrentWork.objects.filter(email__iexact=email).delete()
-            otp = _generate_otp()
-            CurrentWork.objects.create(email=email, otp=otp)
-            _send_email_async(
+            sent = _issue_and_send_otp(
+                email,
                 'Your Walfo OTP Code',
-                f'Your login OTP code is: {otp}\n\nThis code expires in {OTP_EXPIRY_MINUTES} minutes.',
-                email
+                lambda otp: (
+                    f'Your login OTP code is: {otp}\n\n'
+                    f'This code expires in {OTP_EXPIRY_MINUTES} minutes.'
+                ),
             )
+            if not sent:
+                return Response({
+                    "status": False,
+                    "status_code": 503,
+                    "message": "Unable to deliver OTP email right now. Please check email service configuration or try again later.",
+                }, status=503)
 
             return Response({
                 "status": True,
@@ -630,18 +673,23 @@ def forgot_password(request):
     if not user.is_active:
         return Response({'status': False, 'status_code': 403, 'message': 'Account is disabled'})
 
-    CurrentWork.objects.filter(email__iexact=email).delete()
-    otp = _generate_otp()
-    CurrentWork.objects.create(email=email, otp=otp)
-    _send_email_async(
+    sent = _issue_and_send_otp(
+        email,
         'Walfo - Password Reset OTP',
-        f'Hi {user.name},\n\n'
-        f'Your OTP to reset your Walfo password is: {otp}\n\n'
-        f'This OTP expires in {OTP_EXPIRY_MINUTES} minutes. '
-        'If you did not request this, ignore this email.\n\n'
-        'Best regards,\nThe Walfo Team',
-        email
+        lambda otp: (
+            f'Hi {user.name},\n\n'
+            f'Your OTP to reset your Walfo password is: {otp}\n\n'
+            f'This OTP expires in {OTP_EXPIRY_MINUTES} minutes. '
+            'If you did not request this, ignore this email.\n\n'
+            'Best regards,\nThe Walfo Team'
+        ),
     )
+    if not sent:
+        return Response({
+            'status': False,
+            'status_code': 503,
+            'message': 'Unable to deliver OTP email right now. Please check email service configuration or try again later.',
+        }, status=503)
 
     return Response({
         'status': True,

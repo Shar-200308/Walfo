@@ -188,6 +188,81 @@ class AuthAndDocumentTests(TestCase):
         self.assertEqual(sent, 1)
         mock_send.assert_called_once()
 
+    def test_universal_email_backend_prefers_brevo_over_resend_sandbox(self):
+        from unittest.mock import MagicMock
+        from django.core.mail import EmailMessage
+        from walfo_config.email_backend import UniversalHttpEmailBackend
+
+        msg = EmailMessage(
+            subject='OTP',
+            body='Code 1234',
+            from_email='Walfo Vault <walfowallet@gmail.com>',
+            to=['other@example.com'],
+        )
+        brevo_resp = MagicMock(status_code=201)
+        with patch.dict(
+            'os.environ',
+            {'RESEND_API_KEY': 're_test', 'RESEND_FROM_EMAIL': '', 'BREVO_API_KEY': 'xkeysib_test'},
+            clear=False,
+        ):
+            with patch('walfo_config.email_backend.requests.post', return_value=brevo_resp) as mock_post:
+                backend = UniversalHttpEmailBackend(alias='default')
+                sent = backend.send_messages([msg])
+
+        self.assertEqual(sent, 1)
+        mock_post.assert_called_once()
+        call_args = mock_post.call_args
+        self.assertEqual(call_args.args[0], 'https://api.brevo.com/v3/smtp/email')
+        self.assertEqual(call_args.kwargs['json']['sender'], {'email': 'walfowallet@gmail.com', 'name': 'Walfo Vault'})
+
+    def test_universal_email_backend_uses_custom_resend_domain_and_falls_back_to_brevo(self):
+        from unittest.mock import MagicMock
+        from django.core.mail import EmailMessage
+        from walfo_config.email_backend import UniversalHttpEmailBackend
+
+        msg = EmailMessage(subject='OTP', body='Code 1234', from_email='walfowallet@gmail.com', to=['other@example.com'])
+        resend_403 = MagicMock(status_code=403, text='forbidden')
+        brevo_201 = MagicMock(status_code=201)
+        with patch.dict(
+            'os.environ',
+            {
+                'RESEND_API_KEY': 're_test',
+                'RESEND_FROM_EMAIL': 'Walfo <noreply@walfo.example.com>',
+                'BREVO_API_KEY': 'xkeysib_test',
+            },
+            clear=False,
+        ):
+            with patch('walfo_config.email_backend.requests.post', side_effect=[resend_403, brevo_201]) as mock_post:
+                backend = UniversalHttpEmailBackend(alias='default')
+                sent = backend.send_messages([msg])
+
+        self.assertEqual(sent, 1)
+        self.assertEqual(mock_post.call_count, 2)
+        self.assertEqual(mock_post.call_args_list[0].args[0], 'https://api.resend.com/emails')
+        self.assertEqual(mock_post.call_args_list[1].args[0], 'https://api.brevo.com/v3/smtp/email')
+
+    @patch('users.views._send_email_async', return_value=False)
+    def test_create_user_returns_503_and_cleans_up_otp_when_delivery_fails(self, mock_email):
+        res = self.client.post('/user/create', {'email': 'otheruser@example.com'}, format='json')
+        self.assertEqual(res.status_code, 503)
+        self.assertFalse(res.json()['status'])
+        self.assertFalse(CurrentWork.objects.filter(email='otheruser@example.com').exists())
+        mock_email.assert_called_once()
+
+    @patch('users.views._send_email_async', return_value=False)
+    def test_forgot_password_returns_503_and_cleans_up_otp_when_delivery_fails(self, mock_email):
+        User.objects.create_user(
+            email='otherreset@example.com',
+            password=self.password,
+            name='Other {User}',
+            user_id='55550009',
+        )
+        res = self.client.post('/user/forgot-password', {'email': 'otherreset@example.com'}, format='json')
+        self.assertEqual(res.status_code, 503)
+        self.assertFalse(res.json()['status'])
+        self.assertFalse(CurrentWork.objects.filter(email='otherreset@example.com').exists())
+        mock_email.assert_called_once()
+
 
 @override_settings(
     CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}}

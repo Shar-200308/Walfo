@@ -47,12 +47,13 @@ export class ForgotPasswordComponent {
       return;
     }
     this.loader = true;
-    const data = { email: this.emailForm.value.email };
+    const normalizedEmail = (this.emailForm.value.email || '').trim().toLowerCase();
+    const data = { email: normalizedEmail };
     this.web.forgotPassword(data).subscribe((response: any) => {
       const res = JSON.parse(JSON.stringify(response));
       this.loader = false;
       if (res.status) {
-        this.sentEmail = this.emailForm.value.email;
+        this.sentEmail = normalizedEmail;
         this.step = 'reset';
         this.toaster.title = 'OTP Sent';
         this.toaster.message = res.message;

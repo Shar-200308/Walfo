@@ -637,7 +637,7 @@ export class LoginPageComponent implements OnInit, OnDestroy {
   }
 
   private sendSpoofAlert(reason: string) {
-    const email = this.loginForm.value.email;
+    const email = (this.loginForm.value.email || '').trim().toLowerCase();
     if (!email) return;
     const payload = {
       email,
@@ -682,8 +682,9 @@ export class LoginPageComponent implements OnInit, OnDestroy {
       return;
     }
     this.loader = true;
+    const normalizedEmail = (this.loginForm.value.email || '').trim().toLowerCase();
     const data = {
-      email: this.loginForm.value.email,
+      email: normalizedEmail,
       password: this.loginForm.value.password,
       face_descriptor: descriptorToSend,
       face_image: this.bestFrontalImage || this.faceImageBase64,
@@ -712,6 +713,15 @@ export class LoginPageComponent implements OnInit, OnDestroy {
           this.loader = false;
           this.toaster.title = 'Too Many Requests';
           this.toaster.message = error?.error?.detail || error?.error?.message || 'Too many attempts. Please wait a minute and try again.';
+          this.toaster.sIcon = false;
+          this.toaster.isRed = true;
+          this.toaster.showToaster();
+          return;
+        }
+        if (error?.status >= 500 || error?.status === 0) {
+          this.loader = false;
+          this.toaster.title = 'Delivery Error';
+          this.toaster.message = error?.error?.message || error?.error?.detail || 'Unable to deliver OTP email right now. Please try again.';
           this.toaster.sIcon = false;
           this.toaster.isRed = true;
           this.toaster.showToaster();
@@ -759,7 +769,7 @@ export class LoginPageComponent implements OnInit, OnDestroy {
       this.verifyingOtp = true;
       const otp = this.otpForm.value.otp1 + this.otpForm.value.otp2 + this.otpForm.value.otp3 + this.otpForm.value.otp4;
       const data = {
-        email: this.loginForm.value.email,
+        email: (this.loginForm.value.email || '').trim().toLowerCase(),
         otp
       };
       this.web.loginVerify(data).subscribe({
