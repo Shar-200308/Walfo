@@ -1,25 +1,93 @@
-<div class="body-container">
-  <div class="body-center">
-    <div class="document-container">
-      <h2 class="title-container">My documents</h2>
-      <div class="docs-container">
-        <div *ngIf="show" class="box-container">
-          <div class="card-container" *ngFor="let document of documentsData" (click)="openDialog(document)">
-            <div class="img-container">
-              <img *ngIf="isImage(document.document_url)" src="{{ document.document_url }}" alt="">
-              <img *ngIf="!isImage(document.document_url)" src="/pdf-icon.png" alt="">
+<div class="vault-page">
+  <div class="vault-inner">
+    <div class="page-header">
+      <div class="title-group">
+        <h1>My documents</h1>
+        <span class="count-pill tabular-nums">{{ allDocuments.length }} total</span>
+      </div>
+      <a routerLink="/upload" class="vault-btn-primary">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <polyline points="17 8 12 3 7 8"></polyline>
+          <line x1="12" y1="3" x2="12" y2="15"></line>
+        </svg>
+        <span>Upload New</span>
+      </a>
+    </div>
+
+    <div class="toolbar-row">
+      <div class="search-container">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input
+          type="search"
+          class="input-search"
+          placeholder="Search your documents..."
+          aria-label="Search my documents"
+          [(ngModel)]="searchTerm"
+          (input)="filterDocuments()" />
+      </div>
+
+      <div class="filter-pills" role="group" aria-label="Filter by file type">
+        <button type="button" class="filter-pill" [class.is-active]="activeFilter === 'all'" (click)="setFilter('all')">All</button>
+        <button type="button" class="filter-pill" [class.is-active]="activeFilter === 'image'" (click)="setFilter('image')">Images</button>
+        <button type="button" class="filter-pill" [class.is-active]="activeFilter === 'pdf'" (click)="setFilter('pdf')">PDFs</button>
+      </div>
+    </div>
+
+    <div class="docs-container">
+      @if (isLoading) {
+        <div class="skeleton-grid" aria-label="Loading documents">
+          @for (item of [1, 2, 3, 4, 5, 6]; track item) {
+            <div class="skeleton-card">
+              <div class="skeleton-thumb"></div>
+              <div class="skeleton-line"></div>
             </div>
-            <div class="name-container">
-              <p> {{ document.title }} </p>
-            </div>
+          }
+        </div>
+      } @else {
+        @if (show) {
+          <div class="box-container">
+            @for (document of documentsData; track document) {
+              <div class="card-container" (click)="openDialog(document)" tabindex="0" (keydown.enter)="openDialog(document)" role="button">
+                <div class="card-top-bar">
+                  <span class="doc-badge" [class.doc-badge--img]="isImage(document.document_url || document.document)" [class.doc-badge--pdf]="!isImage(document.document_url || document.document)">
+                    {{ isImage(document.document_url || document.document) ? 'IMG' : 'PDF' }}
+                  </span>
+                  <span class="preview-cue">Open</span>
+                </div>
+                <div class="img-container">
+                  @if (isImage(document.document_url || document.document)) {
+                    <img [src]="document.document_url" alt="{{ document.title }} preview">
+                  } @else {
+                    <img src="/pdf-icon.png" alt="PDF document icon">
+                  }
+                </div>
+                <div class="name-container">
+                  <p>{{ document.title }}</p>
+                </div>
+              </div>
+            }
           </div>
-        </div>
-      </div>
-      <div *ngIf="noData" class="nofile">
-        <div class="img-container">
-          <img src="no_datafound.png" alt="">
-        </div>
-      </div>
+        }
+
+        @if (noData) {
+          <div class="empty-state">
+            @if (allDocuments.length === 0) {
+              <img src="no_datafound.png" alt="No documents found">
+              <h3>No documents uploaded yet</h3>
+              <p>Store your certificates, IDs, and transcripts securely in your vault.</p>
+              <a routerLink="/upload" class="vault-btn-primary">Upload Document</a>
+            } @else {
+              <h3>No documents match your filter</h3>
+              <p>Try clearing your search query or switching back to All files.</p>
+              <button type="button" class="vault-btn-secondary" (click)="clearSearchAndFilter()">Clear Filters</button>
+            }
+          </div>
+        }
+      }
     </div>
   </div>
 </div>

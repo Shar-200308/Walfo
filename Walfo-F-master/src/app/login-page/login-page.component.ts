@@ -1,4 +1,4 @@
-import { Component, ElementRef, ViewChild, OnInit, OnDestroy } from '@angular/core';
+import { Component, ElementRef, ViewChild, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { FormControl, FormGroup, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { WebService } from '../web.service';
@@ -15,6 +15,7 @@ const NOSE_TIP = 30; // nose tip landmark index
   selector: 'app-login-page',
   standalone: false,
   templateUrl: './login-page.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './login-page.component.css'
 })
 export class LoginPageComponent implements OnInit, OnDestroy {
@@ -36,6 +37,7 @@ export class LoginPageComponent implements OnInit, OnDestroy {
   faceImageBase64: string | null = null;
   bestFrontalDescriptor: number[] | null = null;
   bestFrontalImage: string | null = null;
+  bestFrontalNoseScore = Infinity;
   failedAttempts = 0;
   readonly maxAttempts = 3;
   readonly FACE_MATCH_THRESHOLD = 0.60;
@@ -59,12 +61,13 @@ export class LoginPageComponent implements OnInit, OnDestroy {
 
   // Security & movement thresholds
   private readonly TURN_RATIO_DELTA = 0.08;   // relative horizontal nose ratio shift required
-  private readonly TILT_UP_RATIO_DELTA = 0.05;   // relative vertical nose ratio shift required for UP tilt
+  private readonly TILT_UP_RATIO_DELTA = 0.035;  // relative vertical nose ratio shift required for UP tilt
   private readonly ASYMMETRY_THRESHOLD = 0.018;  // 3D eye compression threshold
-  private readonly SHAKE_DISPLACEMENT_LIMIT = 35;     // max frame-to-frame center jump (px) for true phone shake
 
   // Spoof-alert throttle – only fire once per session
   private spoofAlertSent = false;
+  private isDestroyed = false;
+  private modelsLoadPromise: Promise<void> | null = null;
   // ────────────────────────────────────────────────────────────────────────────
 
   @ViewChild('webcamVideo') webcamVideo!: ElementRef<HTMLVideoElement>;
@@ -94,6 +97,7 @@ export class LoginPageComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.isDestroyed = true;
     this.stopCamera();
   }
 
@@ -117,6 +121,7 @@ export class LoginPageComponent implements OnInit, OnDestroy {
     this.headTurnConfirmed = false;
     this.bestFrontalDescriptor = null;
     this.bestFrontalImage = null;
+    this.bestFrontalNoseScore = Infinity;
     const directions: ('LEFT' | 'RIGHT' | 'UP')[] = ['LEFT', 'RIGHT', 'UP'];
     this.targetDirection = directions[Math.floor(Math.random() * directions.length)];
     this.livenessStep = 'align';
@@ -146,7 +151,7 @@ export class LoginPageComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Detects true rapid camera/phone shaking.
+   * Detects true rapid camera/phone shaking relative to face box width.
    * Ignores minor detector bounding box jitter and smooth head turns.
    */
   private detectPhoneShake(box: any): boolean {
@@ -162,6 +167,10 @@ export class LoginPageComponent implements OnInit, OnDestroy {
 
     if (this.boxCenterHistory.length < 5) return false;
 
+    const boxWidth = box.width || 120;
+    const avgThreshold = Math.max(24, boxWidth * 0.25);
+    const dxThreshold = Math.max(12, boxWidth * 0.1);
+
     let totalDisplacement = 0;
     let rapidOscillations = 0;
     let prevDx = 0;
@@ -172,15 +181,15 @@ export class LoginPageComponent implements OnInit, OnDestroy {
       const dist = Math.sqrt(dx * dx + dy * dy);
       totalDisplacement += dist;
 
-      if (prevDx !== 0 && Math.sign(dx) !== Math.sign(prevDx) && Math.abs(dx) > 14) {
+      if (prevDx !== 0 && Math.sign(dx) !== Math.sign(prevDx) && Math.abs(dx) > dxThreshold) {
         rapidOscillations++;
       }
-      if (Math.abs(dx) > 10) prevDx = dx;
+      if (Math.abs(dx) > dxThreshold) prevDx = dx;
     }
 
     const avgDisplacement = totalDisplacement / (this.boxCenterHistory.length - 1);
 
-    if (avgDisplacement > this.SHAKE_DISPLACEMENT_LIMIT || rapidOscillations >= 3) {
+    if (avgDisplacement > avgThreshold || rapidOscillations >= 3) {
       return true;
     }
     return false;
@@ -236,12 +245,23 @@ export class LoginPageComponent implements OnInit, OnDestroy {
     const eyeAsymmetry = Math.abs(leftEAR - rightEAR);
     if (eyeAsymmetry > this.maxEyeAsymmetry) this.maxEyeAsymmetry = eyeAsymmetry;
 
+    // Keep updating best frontal capture whenever face is straight and turn not yet completed
+    if (!this.headTurnConfirmed && Math.abs(relativeNoseRatioX) < 0.12) {
+      const noseScore = Math.abs(relativeNoseRatioX);
+      if (noseScore <= this.bestFrontalNoseScore) {
+        this.bestFrontalNoseScore = noseScore;
+        this.bestFrontalDescriptor = Array.from(detection.descriptor);
+        this.bestFrontalImage = this.faceImageBase64;
+      }
+    }
+
     // ── Step 1: Align Face ──────────────────────────────────────────────────
     if (!this.alignConfirmed) {
       if (Math.abs(relativeNoseRatioX) < 0.12) {
         this.alignConfirmed = true;
         this.baselineNoseRatioX = relativeNoseRatioX;
         this.baselineNoseRatioY = relativeNoseRatioY;
+        this.bestFrontalNoseScore = Math.abs(relativeNoseRatioX);
         this.bestFrontalDescriptor = Array.from(detection.descriptor);
         this.bestFrontalImage = this.faceImageBase64;
         this.livenessStep = 'turn';
@@ -265,9 +285,9 @@ export class LoginPageComponent implements OnInit, OnDestroy {
 
       if (this.targetDirection === 'UP') {
         // Tilting head UP moves nose tip upwards relative to eyes (shiftY is negative)
-        const absShiftY = Math.abs(shiftY);
-        turnedEnough = shiftY < -this.TILT_UP_RATIO_DELTA || absShiftY >= this.TILT_UP_RATIO_DELTA;
-        turnProgress = Math.min(100, Math.round((absShiftY / this.TILT_UP_RATIO_DELTA) * 100));
+        const upShift = Math.max(0, -shiftY);
+        turnedEnough = shiftY <= -this.TILT_UP_RATIO_DELTA;
+        turnProgress = Math.min(100, Math.round((upShift / this.TILT_UP_RATIO_DELTA) * 100));
       } else {
         // LEFT or RIGHT horizontal turn
         const absShiftX = Math.abs(shiftX);
@@ -289,10 +309,10 @@ export class LoginPageComponent implements OnInit, OnDestroy {
   }
 
   private isSpoofAttempt(): boolean {
-    if (this.earHistory.length < 20) return false;
+    if (this.earHistory.length < 25) return false;
     const mean = this.earHistory.reduce((s, v) => s + v, 0) / this.earHistory.length;
     const variance = this.earHistory.reduce((s, v) => s + (v - mean) ** 2, 0) / this.earHistory.length;
-    return variance < 0.00003;
+    return variance < 0.000012;
   }
 
   // ── Camera / model loading ──────────────────────────────────────────────────
@@ -300,28 +320,38 @@ export class LoginPageComponent implements OnInit, OnDestroy {
   async loadModels(startCam: boolean = true) {
     if (this.modelsLoaded) {
       this.loadingModels = false;
-      if (startCam) this.startCamera();
+      if (startCam && !this.isDestroyed) this.startCamera();
       return;
     }
+
     this.loadingModels = true;
     this.faceStatusMessage = 'Loading face detection models...';
+
+    if (!this.modelsLoadPromise) {
+      this.modelsLoadPromise = (async () => {
+        const modelUrl = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model';
+        if (!faceapi.nets.ssdMobilenetv1.isLoaded) {
+          await faceapi.nets.ssdMobilenetv1.loadFromUri(modelUrl);
+        }
+        if (!faceapi.nets.faceLandmark68Net.isLoaded) {
+          await faceapi.nets.faceLandmark68Net.loadFromUri(modelUrl);
+        }
+        if (!faceapi.nets.faceRecognitionNet.isLoaded) {
+          await faceapi.nets.faceRecognitionNet.loadFromUri(modelUrl);
+        }
+        this.modelsLoaded = true;
+      })().finally(() => {
+        this.modelsLoadPromise = null;
+      });
+    }
+
     try {
-      const modelUrl = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model';
-      // Only fetch each model from CDN if it hasn't been loaded into memory yet
-      if (!faceapi.nets.ssdMobilenetv1.isLoaded) {
-        await faceapi.nets.ssdMobilenetv1.loadFromUri(modelUrl);
-      }
-      if (!faceapi.nets.faceLandmark68Net.isLoaded) {
-        await faceapi.nets.faceLandmark68Net.loadFromUri(modelUrl);
-      }
-      if (!faceapi.nets.faceRecognitionNet.isLoaded) {
-        await faceapi.nets.faceRecognitionNet.loadFromUri(modelUrl);
-      }
-      this.modelsLoaded = true;
+      await this.modelsLoadPromise;
+      if (this.isDestroyed) return;
       this.loadingModels = false;
       this.faceStatusMessage = 'Models loaded. Starting camera...';
       if (startCam) {
-        this.startCamera();
+        await this.startCamera();
       }
     } catch (err) {
       console.error('Error loading face-api models:', err);
@@ -331,18 +361,41 @@ export class LoginPageComponent implements OnInit, OnDestroy {
   }
 
   async startCamera() {
+    if (this.isDestroyed) return;
+
+    if (!navigator?.mediaDevices?.getUserMedia) {
+      this.faceStatusMessage = 'Camera unavailable. Use HTTPS or localhost and grant camera permission.';
+      return;
+    }
+
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
+      const stream = await navigator.mediaDevices.getUserMedia({
         video: { width: 320, height: 240, facingMode: 'user' },
         audio: false
       });
+
+      if (this.isDestroyed) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+
+      if (this.stream) {
+        this.stream.getTracks().forEach(track => track.stop());
+      }
+      this.stream = stream;
+
       setTimeout(() => {
-        if (this.webcamVideo && this.webcamVideo.nativeElement) {
-          this.webcamVideo.nativeElement.srcObject = this.stream;
-          this.isCameraActive = true;
-          this.startFaceDetection();
+        if (this.isDestroyed || !this.webcamVideo || !this.webcamVideo.nativeElement) {
+          stream.getTracks().forEach(track => track.stop());
+          if (this.stream === stream) this.stream = null;
+          return;
         }
-      }, 100);
+        const video = this.webcamVideo.nativeElement;
+        video.srcObject = this.stream;
+        this.isCameraActive = true;
+        this.startFaceDetection();
+        video.play().catch(() => {});
+      }, 50);
     } catch (err) {
       console.error('Error starting webcam:', err);
       this.faceStatusMessage = 'Camera access denied. Please grant permission.';
@@ -382,7 +435,11 @@ export class LoginPageComponent implements OnInit, OnDestroy {
       this.stopCamera();
     } else {
       this.resetLiveness();
-      this.startCamera();
+      if (!this.modelsLoaded) {
+        this.loadModels(true);
+      } else {
+        this.startCamera();
+      }
     }
   }
 
@@ -425,7 +482,7 @@ export class LoginPageComponent implements OnInit, OnDestroy {
         }
       }, (error: any) => {
         this.toaster.title = 'Error';
-        this.toaster.message = error?.error?.message || 'Incorrect email or password.';
+        this.toaster.message = error?.error?.message || error?.error?.detail || 'Incorrect email or password.';
         this.toaster.sIcon = false;
         this.toaster.isRed = true;
         this.toaster.showToaster();
@@ -443,13 +500,17 @@ export class LoginPageComponent implements OnInit, OnDestroy {
     if (this.playHandler) {
       video.removeEventListener('play', this.playHandler);
     }
+    if (this.faceDetectionInterval) {
+      clearInterval(this.faceDetectionInterval);
+      this.faceDetectionInterval = null;
+    }
 
     this.playHandler = () => {
-      const displaySize = { width: video.videoWidth || 320, height: video.videoHeight || 240 };
-      faceapi.matchDimensions(canvas, displaySize);
+      if (this.faceDetectionInterval || this.isDestroyed || !this.isCameraActive) return;
 
-      if (this.faceDetectionInterval) {
-        clearInterval(this.faceDetectionInterval);
+      const displaySize = { width: video.videoWidth || 320, height: video.videoHeight || 240 };
+      if (typeof faceapi !== 'undefined') {
+        faceapi.matchDimensions(canvas, displaySize);
       }
 
       let continuousFrames = 0;
@@ -528,7 +589,7 @@ export class LoginPageComponent implements OnInit, OnDestroy {
             // ── Step 2: Run Directional Liveness ─────
             this.analyseLiveness(detection);
 
-            if (!this.livenessVerified && continuousFrames >= 20 && this.isSpoofAttempt()) {
+            if (!this.livenessVerified && continuousFrames >= 25 && this.isSpoofAttempt()) {
               if (!this.spoofAlertSent) {
                 this.spoofAlertSent = true;
                 this.sendSpoofAlert('Photo / flat-image spoof detected (near-zero EAR variance)');
@@ -557,6 +618,9 @@ export class LoginPageComponent implements OnInit, OnDestroy {
     };
 
     video.addEventListener('play', this.playHandler);
+    if (!video.paused && video.readyState >= 2) {
+      this.playHandler();
+    }
   }
 
   captureBase64Frame(video: HTMLVideoElement) {
@@ -608,7 +672,8 @@ export class LoginPageComponent implements OnInit, OnDestroy {
       this.toaster.showToaster();
       return;
     }
-    if (!this.faceDetected || !this.faceDescriptor) {
+    const descriptorToSend = this.bestFrontalDescriptor || this.faceDescriptor;
+    if (!descriptorToSend) {
       this.toaster.title = 'Error';
       this.toaster.message = 'Please ensure your face is clearly detected by the webcam.';
       this.toaster.isRed = true;
@@ -617,31 +682,43 @@ export class LoginPageComponent implements OnInit, OnDestroy {
       return;
     }
     this.loader = true;
-    let data = {
+    const data = {
       email: this.loginForm.value.email,
       password: this.loginForm.value.password,
-      face_descriptor: this.bestFrontalDescriptor || this.faceDescriptor,
+      face_descriptor: descriptorToSend,
       face_image: this.bestFrontalImage || this.faceImageBase64,
       liveness_confirmed: true   // signals backend that liveness challenge was completed
     };
-    this.web.verifyFaceAndSendOtp(data).subscribe((response: any) => {
-      const res = response;
-      if (res.status) {
-        this.failedAttempts = 0;
-        this.stopCamera();
-        this.FaceScan = false;
-        this.Otp = true;
-        this.toaster.title = 'Success';
-        this.toaster.message = res.message;
-        this.toaster.sIcon = true;
-        this.toaster.isRed = false;
-        this.toaster.showToaster();
-        this.loader = false;
-      } else {
-        this.handleVerificationFailure(res.message);
+    this.web.verifyFaceAndSendOtp(data).subscribe({
+      next: (response: any) => {
+        const res = response;
+        if (res.status) {
+          this.failedAttempts = 0;
+          this.stopCamera();
+          this.FaceScan = false;
+          this.Otp = true;
+          this.toaster.title = 'Success';
+          this.toaster.message = res.message;
+          this.toaster.sIcon = true;
+          this.toaster.isRed = false;
+          this.toaster.showToaster();
+          this.loader = false;
+        } else {
+          this.handleVerificationFailure(res.message);
+        }
+      },
+      error: (error: any) => {
+        if (error?.status === 429) {
+          this.loader = false;
+          this.toaster.title = 'Too Many Requests';
+          this.toaster.message = error?.error?.detail || error?.error?.message || 'Too many attempts. Please wait a minute and try again.';
+          this.toaster.sIcon = false;
+          this.toaster.isRed = true;
+          this.toaster.showToaster();
+          return;
+        }
+        this.handleVerificationFailure(error?.error?.message);
       }
-    }, error => {
-      this.handleVerificationFailure(error?.error?.message);
     });
   }
 
@@ -680,8 +757,8 @@ export class LoginPageComponent implements OnInit, OnDestroy {
     if (this.verifyingOtp) return;
     if (this.otpForm.valid) {
       this.verifyingOtp = true;
-      let otp = this.otpForm.value.otp1 + this.otpForm.value.otp2 + this.otpForm.value.otp3 + this.otpForm.value.otp4;
-      let data = {
+      const otp = this.otpForm.value.otp1 + this.otpForm.value.otp2 + this.otpForm.value.otp3 + this.otpForm.value.otp4;
+      const data = {
         email: this.loginForm.value.email,
         otp
       };
@@ -705,7 +782,7 @@ export class LoginPageComponent implements OnInit, OnDestroy {
         error: (err: any) => {
           this.verifyingOtp = false;
           this.toaster.title = 'Error';
-          this.toaster.message = err?.error?.message || 'Verification failed. Please check OTP and try again.';
+          this.toaster.message = err?.error?.message || err?.error?.detail || 'Verification failed. Please check OTP and try again.';
           this.toaster.sIcon = false;
           this.toaster.isRed = true;
           this.toaster.showToaster();

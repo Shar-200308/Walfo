@@ -1,8 +1,8 @@
-import {Component, ElementRef, ViewChild, OnInit, OnDestroy} from '@angular/core';
-import {FormControl, FormGroup, Validators} from '@angular/forms';
-import {Router} from '@angular/router';
-import {WebService} from '../web.service';
-import {ToasterComponent} from '../toaster/toaster.component';
+import { Component, ElementRef, ViewChild, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
+import { FormControl, FormGroup, Validators } from '@angular/forms';
+import { Router } from '@angular/router';
+import { WebService } from '../web.service';
+import { ToasterComponent } from '../toaster/toaster.component';
 
 declare var faceapi: any;
 
@@ -10,13 +10,14 @@ declare var faceapi: any;
   selector: 'app-signup-page',
   standalone: false,
   templateUrl: './signup-page.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './signup-page.component.css'
 })
 export class SignupPageComponent implements OnInit, OnDestroy {
   public signupForm: FormGroup | any;
   Signup = true;
   Otp = false;
-  public otpForm : FormGroup | any;
+  public otpForm: FormGroup | any;
   welcome = false;
   loader = false;
   verifyingOtp = false;
@@ -34,13 +35,17 @@ export class SignupPageComponent implements OnInit, OnDestroy {
   private stream: MediaStream | null = null;
   private faceDetectionInterval: any;
   private playHandler: (() => void) | null = null;
+  private isDestroyed = false;
+  private modelsLoadPromise: Promise<void> | null = null;
+  private welcomeTimeout1: any;
+  private welcomeTimeout2: any;
 
-  @ViewChild('Toaster') toaster : ToasterComponent | any;
+  @ViewChild('Toaster') toaster: ToasterComponent | any;
 
   constructor(public router: Router, private web: WebService) {
     this.signupForm = new FormGroup({
-      name : new FormControl('', [Validators.required]),
-      email : new FormControl('', [Validators.required]),
+      name: new FormControl('', [Validators.required]),
+      email: new FormControl('', [Validators.required]),
       password: new FormControl('', [Validators.required]),
     });
     this.otpForm = new FormGroup({
@@ -48,7 +53,7 @@ export class SignupPageComponent implements OnInit, OnDestroy {
       otp2: new FormControl('', [Validators.required]),
       otp3: new FormControl('', [Validators.required]),
       otp4: new FormControl('', [Validators.required]),
-    })
+    });
   }
 
   async ngOnInit() {
@@ -57,28 +62,40 @@ export class SignupPageComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.isDestroyed = true;
+    clearTimeout(this.welcomeTimeout1);
+    clearTimeout(this.welcomeTimeout2);
     this.stopCamera();
   }
 
   async loadModels() {
     this.loadingModels = true;
     this.faceStatusMessage = 'Loading face detection models...';
+
+    if (!this.modelsLoadPromise) {
+      this.modelsLoadPromise = (async () => {
+        // Use vladmandic CDN — must match the @vladmandic/face-api library in index.html
+        const modelUrl = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model';
+        if (!faceapi.nets.ssdMobilenetv1.isLoaded) {
+          await faceapi.nets.ssdMobilenetv1.loadFromUri(modelUrl);
+        }
+        if (!faceapi.nets.faceLandmark68Net.isLoaded) {
+          await faceapi.nets.faceLandmark68Net.loadFromUri(modelUrl);
+        }
+        if (!faceapi.nets.faceRecognitionNet.isLoaded) {
+          await faceapi.nets.faceRecognitionNet.loadFromUri(modelUrl);
+        }
+      })().finally(() => {
+        this.modelsLoadPromise = null;
+      });
+    }
+
     try {
-      // Use vladmandic CDN — must match the @vladmandic/face-api library in index.html
-      const modelUrl = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model';
-      // Only fetch each model from CDN if it hasn't been loaded into memory yet
-      if (!faceapi.nets.ssdMobilenetv1.isLoaded) {
-        await faceapi.nets.ssdMobilenetv1.loadFromUri(modelUrl);
-      }
-      if (!faceapi.nets.faceLandmark68Net.isLoaded) {
-        await faceapi.nets.faceLandmark68Net.loadFromUri(modelUrl);
-      }
-      if (!faceapi.nets.faceRecognitionNet.isLoaded) {
-        await faceapi.nets.faceRecognitionNet.loadFromUri(modelUrl);
-      }
+      await this.modelsLoadPromise;
+      if (this.isDestroyed) return;
       this.loadingModels = false;
       this.faceStatusMessage = 'Models loaded. Starting camera...';
-      this.startCamera();
+      await this.startCamera();
     } catch (err) {
       console.error('Error loading face-api models:', err);
       this.loadingModels = false;  // reset so user can retry
@@ -87,19 +104,42 @@ export class SignupPageComponent implements OnInit, OnDestroy {
   }
 
   async startCamera() {
+    if (this.isDestroyed) return;
+
+    if (!navigator?.mediaDevices?.getUserMedia) {
+      this.faceStatusMessage = 'Camera unavailable. Use HTTPS or localhost and grant camera permission.';
+      return;
+    }
+
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
+      const stream = await navigator.mediaDevices.getUserMedia({
         video: { width: 320, height: 240, facingMode: 'user' },
         audio: false
       });
-      // setTimeout gives Angular time to render the *ngIf video element before assigning srcObject
+
+      if (this.isDestroyed) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+
+      if (this.stream) {
+        this.stream.getTracks().forEach(track => track.stop());
+      }
+      this.stream = stream;
+
+      // setTimeout gives Angular time to render the video element before assigning srcObject
       setTimeout(() => {
-        if (this.webcamVideo && this.webcamVideo.nativeElement) {
-          this.webcamVideo.nativeElement.srcObject = this.stream;
-          this.isCameraActive = true;
-          this.startFaceDetection();
+        if (this.isDestroyed || !this.webcamVideo || !this.webcamVideo.nativeElement) {
+          stream.getTracks().forEach(track => track.stop());
+          if (this.stream === stream) this.stream = null;
+          return;
         }
-      }, 100);
+        const video = this.webcamVideo.nativeElement;
+        video.srcObject = this.stream;
+        this.isCameraActive = true;
+        this.startFaceDetection();
+        video.play().catch(() => {});
+      }, 50);
     } catch (err) {
       console.error('Error starting webcam:', err);
       this.faceStatusMessage = 'Camera access denied. Please grant permission.';
@@ -138,7 +178,7 @@ export class SignupPageComponent implements OnInit, OnDestroy {
     if (this.isCameraActive) {
       this.stopCamera();
     } else {
-      if (!faceapi?.nets?.ssdMobilenetv1?.isLoaded) {
+      if (typeof faceapi === 'undefined' || !faceapi?.nets?.ssdMobilenetv1?.isLoaded) {
         this.loadModels();
       } else {
         this.startCamera();
@@ -153,13 +193,17 @@ export class SignupPageComponent implements OnInit, OnDestroy {
     if (this.playHandler) {
       video.removeEventListener('play', this.playHandler);
     }
+    if (this.faceDetectionInterval) {
+      clearInterval(this.faceDetectionInterval);
+      this.faceDetectionInterval = null;
+    }
 
     this.playHandler = () => {
-      const displaySize = { width: video.videoWidth || 320, height: video.videoHeight || 240 };
-      faceapi.matchDimensions(canvas, displaySize);
+      if (this.faceDetectionInterval || this.isDestroyed || !this.isCameraActive) return;
 
-      if (this.faceDetectionInterval) {
-        clearInterval(this.faceDetectionInterval);
+      const displaySize = { width: video.videoWidth || 320, height: video.videoHeight || 240 };
+      if (typeof faceapi !== 'undefined') {
+        faceapi.matchDimensions(canvas, displaySize);
       }
 
       let isDetecting = false;
@@ -200,6 +244,9 @@ export class SignupPageComponent implements OnInit, OnDestroy {
     };
 
     video.addEventListener('play', this.playHandler);
+    if (!video.paused && video.readyState >= 2) {
+      this.playHandler();
+    }
   }
 
   captureBase64Frame(video: HTMLVideoElement) {
@@ -215,13 +262,12 @@ export class SignupPageComponent implements OnInit, OnDestroy {
     }
   }
 
-  doSignup() {
-    if(this.signupForm.valid) {
+  async doSignup() {
+    if (this.signupForm.valid) {
       this.loader = true;
       // Lazily load models and start camera on first signup attempt
-      // loadingModels starts as true (initial state), so we only skip if camera is already active
       if (!this.isCameraActive) {
-        this.loadModels();
+        await this.loadModels();
       }
       if (!this.faceDetected || !this.faceDescriptor) {
         this.loader = false;
@@ -242,7 +288,14 @@ export class SignupPageComponent implements OnInit, OnDestroy {
         next: (response: any) => {
           this.loader = false;
           const res = response;
-          if(res.status){
+          if (res.status) {
+            // Preserve faceDescriptor/faceImageBase64 for verifyOtp(); only stop camera stream & loop
+            const savedDescriptor = this.faceDescriptor;
+            const savedImage = this.faceImageBase64;
+            this.stopCamera();
+            this.faceDescriptor = savedDescriptor;
+            this.faceImageBase64 = savedImage;
+
             this.toaster.title = 'Success';
             this.toaster.message = res.message;
             this.toaster.isRed = false;
@@ -250,7 +303,7 @@ export class SignupPageComponent implements OnInit, OnDestroy {
             this.toaster.showToaster();
             this.Signup = false;
             this.Otp = true;
-          }else{
+          } else {
             this.toaster.title = 'Error';
             this.toaster.message = res.message;
             this.toaster.isRed = true;
@@ -261,52 +314,51 @@ export class SignupPageComponent implements OnInit, OnDestroy {
         error: (err: any) => {
           this.loader = false;
           this.toaster.title = 'Error';
-          this.toaster.message = err?.error?.message || 'Server error or request timed out. Please try again.';
+          this.toaster.message = err?.error?.message || err?.error?.detail || 'Server error or request timed out. Please try again.';
           this.toaster.isRed = true;
           this.toaster.sIcon = false;
           this.toaster.showToaster();
         }
       });
-    }
-    else {
+    } else {
       this.signupForm.markAllAsTouched();
     }
   }
 
-  verifyOtp(){
-    if (this.verifyingOtp) return;  // prevent double submission
+  verifyOtp() {
+    if (!this.otpForm.valid || this.verifyingOtp) return;  // prevent incomplete or double submission
     this.verifyingOtp = true;
-    let otp = this.otpForm.value.otp1+this.otpForm.value.otp2+this.otpForm.value.otp3+this.otpForm.value.otp4;
-    let data = {
-      'name': (this.signupForm.value.name || '').trim(),
-      'email': (this.signupForm.value.email || '').trim().toLowerCase(),
-      'password': this.signupForm.value.password,
-      'otp': otp,
-      'face_descriptor': this.faceDescriptor,
-      'face_image': this.faceImageBase64
-    }
+    const otp = this.otpForm.value.otp1 + this.otpForm.value.otp2 + this.otpForm.value.otp3 + this.otpForm.value.otp4;
+    const data = {
+      name: (this.signupForm.value.name || '').trim(),
+      email: (this.signupForm.value.email || '').trim().toLowerCase(),
+      password: this.signupForm.value.password,
+      otp: otp,
+      face_descriptor: this.faceDescriptor,
+      face_image: this.faceImageBase64
+    };
     this.web.verifyOtp(data).subscribe({
       next: (response: any) => {
         this.verifyingOtp = false;
         const res = response;
-        if(res.status){
+        if (res.status) {
           this.stopCamera();
           this.toaster.title = 'Success';
           this.toaster.message = res.message;
           this.toaster.isRed = false;
           this.toaster.sIcon = true;
           this.toaster.showToaster();
-          localStorage.setItem('studentToken',res.token)
-          localStorage.setItem('nickname', this.signupForm.value.name)
-          localStorage.setItem('user_id', res.user_id)
-          setTimeout(()=>{
+          localStorage.setItem('studentToken', res.token);
+          localStorage.setItem('nickname', this.signupForm.value.name);
+          localStorage.setItem('user_id', res.user_id);
+          this.welcomeTimeout1 = setTimeout(() => {
             this.welcome = true;
-          },1000);
-          setTimeout(()=>{
+          }, 1000);
+          this.welcomeTimeout2 = setTimeout(() => {
             this.welcome = false;
             this.router.navigate(['/dashboard']);
-          },3000)
-        }else {
+          }, 3000);
+        } else {
           this.toaster.title = 'Error';
           this.toaster.message = res.message;
           this.toaster.isRed = true;
@@ -317,7 +369,7 @@ export class SignupPageComponent implements OnInit, OnDestroy {
       error: (err: any) => {
         this.verifyingOtp = false;
         this.toaster.title = 'Error';
-        this.toaster.message = err?.error?.message || 'Verification failed. Please check OTP and try again.';
+        this.toaster.message = err?.error?.message || err?.error?.detail || 'Verification failed. Please check OTP and try again.';
         this.toaster.isRed = true;
         this.toaster.sIcon = false;
         this.toaster.showToaster();
@@ -329,7 +381,6 @@ export class SignupPageComponent implements OnInit, OnDestroy {
   @ViewChild('otp2', { static: false }) otp2!: ElementRef<HTMLInputElement>;
   @ViewChild('otp3', { static: false }) otp3!: ElementRef<HTMLInputElement>;
   @ViewChild('otp4', { static: false }) otp4!: ElementRef<HTMLInputElement>;
-
 
   onInput(event: any, current: HTMLInputElement, next?: HTMLInputElement) {
     const inputValue = current.value;
@@ -364,6 +415,4 @@ export class SignupPageComponent implements OnInit, OnDestroy {
       default: return null;
     }
   }
-
-
 }

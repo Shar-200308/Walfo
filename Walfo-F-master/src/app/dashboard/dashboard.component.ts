@@ -1,7 +1,7 @@
-import {Component, OnInit, OnDestroy, ViewChild, ElementRef} from '@angular/core';
-import {WebService} from '../web.service';
-import {DialogComponent} from '../dialog/dialog.component';
-import {ToasterComponent} from '../toaster/toaster.component';
+import { Component, OnInit, OnDestroy, ViewChild, ElementRef, ChangeDetectionStrategy } from '@angular/core';
+import { WebService } from '../web.service';
+import { DialogComponent } from '../dialog/dialog.component';
+import { ToasterComponent } from '../toaster/toaster.component';
 
 declare var faceapi: any;
 
@@ -9,6 +9,7 @@ declare var faceapi: any;
   selector: 'app-dashboard',
   standalone: false,
   templateUrl: './dashboard.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './dashboard.component.css'
 })
 export class DashboardComponent implements OnInit, OnDestroy {
@@ -16,6 +17,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   public count = 0;
   show = false;
   noData = false;
+  isLoading = true;
 
   // User profile
   userName = '';
@@ -35,10 +37,12 @@ export class DashboardComponent implements OnInit, OnDestroy {
   private stream: MediaStream | null = null;
   private faceDetectionInterval: any;
   private playHandler: (() => void) | null = null;
+  private isDestroyed = false;
 
   public documentsData: any[] = [];
   public allDocuments: any[] = [];
   public searchTerm = '';
+  public activeFilter: 'all' | 'image' | 'pdf' = 'all';
   totalDocuments = 0;
   currentPage = 1;
   readonly PAGE_SIZE = 20;
@@ -54,40 +58,66 @@ export class DashboardComponent implements OnInit, OnDestroy {
   }
 
   getUserProfile() {
-    this.web.validateToken().subscribe((response: any) => {
-      const res = response;
-      if (res.status) {
-        this.userName  = res.name  || localStorage.getItem('nickname') || '';
-        this.userEmail = res.user  || '';
-        this.userId    = res.user_id || localStorage.getItem('user_id') || '';
-        this.faceImage = res.face_image || null;
+    this.web.validateToken().subscribe({
+      next: (response: any) => {
+        const res = response;
+        if (res && res.status) {
+          this.userName = res.name || localStorage.getItem('nickname') || '';
+          this.userEmail = res.user || '';
+          this.userId = res.user_id || localStorage.getItem('user_id') || '';
+          this.faceImage = res.face_image || null;
+        }
+      },
+      error: () => {
+        // Keep profile silent if offline/stubbed
       }
     });
   }
 
   getData(page: number = 1) {
-    this.web.getDocuments(page, this.PAGE_SIZE).subscribe((response: any) => {
-      const res = response;
-      if (res.status) {
-        this.allDocuments = res.data || [];
-        this.totalDocuments = res.total ?? this.allDocuments.length;
-        this.currentPage = res.page ?? 1;
+    this.isLoading = true;
+    this.web.getDocuments(page, this.PAGE_SIZE).subscribe({
+      next: (response: any) => {
+        const res = response;
+        this.isLoading = false;
+        if (res && res.status) {
+          this.allDocuments = res.data || [];
+          this.totalDocuments = res.total ?? this.allDocuments.length;
+          this.currentPage = res.page ?? 1;
+          this.filterDocuments();
+        } else {
+          this.filterDocuments();
+        }
+      },
+      error: () => {
+        this.isLoading = false;
         this.filterDocuments();
       }
     });
   }
 
+  setFilter(filter: 'all' | 'image' | 'pdf') {
+    this.activeFilter = filter;
+    this.filterDocuments();
+  }
+
+  clearSearchAndFilter() {
+    this.searchTerm = '';
+    this.activeFilter = 'all';
+    this.filterDocuments();
+  }
+
   filterDocuments() {
-    if (!this.searchTerm.trim()) {
-      this.documentsData = this.allDocuments;
-    } else {
-      const q = this.searchTerm.toLowerCase().trim();
-      this.documentsData = this.allDocuments.filter((doc: any) =>
-        (doc.title || '').toLowerCase().includes(q)
-      );
-    }
+    const q = this.searchTerm.toLowerCase().trim();
+    this.documentsData = this.allDocuments.filter((doc: any) => {
+      const matchesTitle = !q || (doc.title || '').toLowerCase().includes(q);
+      if (!matchesTitle) return false;
+      if (this.activeFilter === 'all') return true;
+      const isImg = this.isImage(doc.document_url || doc.document);
+      return this.activeFilter === 'image' ? isImg : !isImg;
+    });
     this.show = this.documentsData.length > 0;
-    this.noData = this.documentsData.length === 0;
+    this.noData = !this.isLoading && this.documentsData.length === 0;
     this.count = this.documentsData.length;
   }
 
@@ -98,6 +128,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   ngOnInit() {}
 
   ngOnDestroy() {
+    this.isDestroyed = true;
     this.stopCamera();
   }
 
@@ -123,7 +154,6 @@ export class DashboardComponent implements OnInit, OnDestroy {
     try {
       // Use vladmandic CDN — must match the @vladmandic/face-api library in index.html
       const modelUrl = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model';
-      // Only fetch each model from CDN if it hasn't been loaded into memory yet
       if (!faceapi.nets.ssdMobilenetv1.isLoaded) {
         await faceapi.nets.ssdMobilenetv1.loadFromUri(modelUrl);
       }
@@ -137,25 +167,48 @@ export class DashboardComponent implements OnInit, OnDestroy {
       this.faceStatusMessage = 'Models loaded. Starting camera...';
       await this.startCamera();
     } catch (err) {
-      this.loadingModels = false;  // reset so user can retry
+      this.loadingModels = false;
       this.faceStatusMessage = 'Failed to load models. Check internet connection.';
     }
   }
 
   async startCamera() {
+    if (this.isDestroyed) return;
+
+    if (!navigator?.mediaDevices?.getUserMedia) {
+      this.faceStatusMessage = 'Camera unavailable. Use HTTPS or localhost and grant camera permission.';
+      return;
+    }
+
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
+      const stream = await navigator.mediaDevices.getUserMedia({
         video: { width: 320, height: 240, facingMode: 'user' },
         audio: false
       });
-      // Wait one tick for *ngIf to render the video element
+
+      if (this.isDestroyed || !this.showFaceCamera) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+
+      if (this.stream) {
+        this.stream.getTracks().forEach(track => track.stop());
+      }
+      this.stream = stream;
+
+      // Wait one tick for @if to render the video element
       setTimeout(() => {
-        if (this.webcamVideo && this.webcamVideo.nativeElement) {
-          this.webcamVideo.nativeElement.srcObject = this.stream;
-          this.isCameraActive = true;
-          this.startFaceDetection();
+        if (this.isDestroyed || !this.showFaceCamera || !this.webcamVideo || !this.webcamVideo.nativeElement) {
+          stream.getTracks().forEach(track => track.stop());
+          if (this.stream === stream) this.stream = null;
+          return;
         }
-      }, 100);
+        const video = this.webcamVideo.nativeElement;
+        video.srcObject = this.stream;
+        this.isCameraActive = true;
+        this.startFaceDetection();
+        video.play().catch(() => {});
+      }, 50);
     } catch (err) {
       this.faceStatusMessage = 'Camera access denied. Please grant permission.';
     }
@@ -195,36 +248,57 @@ export class DashboardComponent implements OnInit, OnDestroy {
     if (this.playHandler) {
       video.removeEventListener('play', this.playHandler);
     }
+    if (this.faceDetectionInterval) {
+      clearInterval(this.faceDetectionInterval);
+      this.faceDetectionInterval = null;
+    }
 
     this.playHandler = () => {
+      if (this.faceDetectionInterval || this.isDestroyed || !this.isCameraActive) return;
+
       const displaySize = { width: video.videoWidth || 320, height: video.videoHeight || 240 };
-      faceapi.matchDimensions(canvas, displaySize);
-      if (this.faceDetectionInterval) clearInterval(this.faceDetectionInterval);
+      if (typeof faceapi !== 'undefined') {
+        faceapi.matchDimensions(canvas, displaySize);
+      }
+
+      let isDetecting = false;
+
       this.faceDetectionInterval = setInterval(async () => {
-        if (!this.isCameraActive || video.paused || video.ended) return;
-        const detection = await faceapi.detectSingleFace(video).withFaceLandmarks().withFaceDescriptor();
-        const ctx = canvas.getContext('2d');
-        ctx?.clearRect(0, 0, canvas.width, canvas.height);
-        if (detection) {
-          this.faceDetected = true;
-          this.faceStatusMessage = 'Face detected! Click "Save Face Photo".';
-          this.faceDescriptor = Array.from(detection.descriptor);
-          const tempCanvas = document.createElement('canvas');
-          tempCanvas.width = video.videoWidth || 320;
-          tempCanvas.height = video.videoHeight || 240;
-          tempCanvas.getContext('2d')?.drawImage(video, 0, 0);
-          this.faceImageBase64 = tempCanvas.toDataURL('image/jpeg', 0.85);
-          faceapi.draw.drawDetections(canvas, faceapi.resizeResults(detection, displaySize));
-        } else {
-          this.faceDetected = false;
-          this.faceDescriptor = null;
-          this.faceImageBase64 = null;
-          this.faceStatusMessage = 'No face detected. Align your face to camera.';
+        if (isDetecting || !this.isCameraActive || video.paused || video.ended) return;
+
+        isDetecting = true;
+        try {
+          const detection = await faceapi.detectSingleFace(video).withFaceLandmarks().withFaceDescriptor();
+          const ctx = canvas.getContext('2d');
+          ctx?.clearRect(0, 0, canvas.width, canvas.height);
+          if (detection) {
+            this.faceDetected = true;
+            this.faceStatusMessage = 'Face detected! Click "Save Face Photo".';
+            this.faceDescriptor = Array.from(detection.descriptor);
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = video.videoWidth || 320;
+            tempCanvas.height = video.videoHeight || 240;
+            tempCanvas.getContext('2d')?.drawImage(video, 0, 0, tempCanvas.width, tempCanvas.height);
+            this.faceImageBase64 = tempCanvas.toDataURL('image/jpeg', 0.85);
+            faceapi.draw.drawDetections(canvas, faceapi.resizeResults(detection, displaySize));
+          } else {
+            this.faceDetected = false;
+            this.faceDescriptor = null;
+            this.faceImageBase64 = null;
+            this.faceStatusMessage = 'No face detected. Align your face to camera.';
+          }
+        } catch (err) {
+          console.error('Face detection frame error:', err);
+        } finally {
+          isDetecting = false;
         }
       }, 300);
     };
 
     video.addEventListener('play', this.playHandler);
+    if (!video.paused && video.readyState >= 2) {
+      this.playHandler();
+    }
   }
 
   saveFace() {

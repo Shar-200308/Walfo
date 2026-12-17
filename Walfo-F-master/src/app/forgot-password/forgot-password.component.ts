@@ -1,4 +1,4 @@
-import { Component, ViewChild } from '@angular/core';
+import { Component, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { FormControl, FormGroup, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { WebService } from '../web.service';
@@ -8,6 +8,7 @@ import { ToasterComponent } from '../toaster/toaster.component';
   selector: 'app-forgot-password',
   standalone: false,
   templateUrl: './forgot-password.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './forgot-password.component.css'
 })
 export class ForgotPasswordComponent {

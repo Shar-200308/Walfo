@@ -1,92 +1,194 @@
-<div class="body-container">
-  <div class="body-center">
-    <div class="search-container">
-      <svg width="18" height="18" viewBox="0 0 27 23" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M23.625 20.125L18.7312 15.9562M21.375 10.5417C21.375 14.7758 17.3456 18.2083 12.375 18.2083C7.40444 18.2083 3.375 14.7758 3.375 10.5417C3.375 6.30748 7.40444 2.875 12.375 2.875C17.3456 2.875 21.375 6.30748 21.375 10.5417Z" stroke="#6E6B6B" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-      </svg>
-      <input type="search" class="input-search" placeholder="Search document" [(ngModel)]="searchTerm" (input)="filterDocuments()"/>
-    </div>
-    <div class="profile-and-stats">
-      <div class="user-profile-card" *ngIf="userName">
-        <div class="profile-img-wrapper">
-          <!-- Face image shown if exists -->
-          <img *ngIf="faceImage" [src]="faceImage" alt="User Face Photo" class="profile-face">
-          <!-- Placeholder if no face -->
-          <div *ngIf="!faceImage" class="profile-face-placeholder">
-            <svg viewBox="0 0 24 24" fill="currentColor">
-              <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/>
-            </svg>
-          </div>
-        </div>
-        <div class="profile-info">
-          <h2 class="user-name">{{ userName }}</h2>
-          <p class="user-email">{{ userEmail }}</p>
-          <div class="user-meta">
-            <span class="meta-label">User ID:</span>
-            <span class="meta-value">{{ userId }}</span>
-          </div>
-        </div>
+<div class="vault-page">
+  <div class="vault-inner">
+    <div class="dash-header">
+      <div>
+        <h1>Vault Overview</h1>
+        <p class="dash-subtitle">Search, preview, and manage your encrypted student records.</p>
       </div>
+      <a routerLink="/upload" class="vault-btn-primary">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <polyline points="17 8 12 3 7 8"></polyline>
+          <line x1="12" y1="3" x2="12" y2="15"></line>
+        </svg>
+        <span>Upload Document</span>
+      </a>
+    </div>
+
+    <div class="profile-and-stats">
+      @if (userName) {
+        <div class="user-profile-card">
+          <div class="profile-img-wrapper">
+            @if (faceImage) {
+              <img [src]="faceImage" alt="User Face Photo" class="profile-face">
+            }
+            @if (!faceImage) {
+              <div class="profile-face-placeholder">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/>
+                </svg>
+              </div>
+            }
+          </div>
+
+          <div class="profile-info">
+            <h2 class="user-name">{{ userName }}</h2>
+            <p class="user-email">{{ userEmail }}</p>
+            <div class="user-meta">
+              <span class="meta-label">User ID</span>
+              <span class="meta-value tabular-nums">{{ userId }}</span>
+            </div>
+          </div>
+
+          <div class="profile-actions">
+            <button type="button" class="vault-btn-secondary update-face-btn" (click)="openFaceCamera()">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+                <circle cx="12" cy="13" r="4"></circle>
+              </svg>
+              <span>{{ faceImage ? 'Update Face' : 'Add Face' }}</span>
+            </button>
+          </div>
+        </div>
+      }
 
       <div class="totaldocuments">
-        <div class="para-container">
-          <p>Total documents</p>
-          <span class="doc-count"> {{ count }} </span>
+        <div class="stats-copy">
+          <span class="stats-eyebrow">Stored Records</span>
+          <p class="stats-label">Total documents</p>
+          <span class="stats-hint">Showing {{ count }} in current view</span>
+        </div>
+        <div class="stats-metric">
+          <span class="doc-count tabular-nums">{{ totalDocuments || count }}</span>
         </div>
       </div>
     </div>
 
     <!-- ── Face Camera Modal ───────────────────────────────────────────── -->
-    <div class="face-modal-overlay" *ngIf="showFaceCamera" (click)="closeFaceCamera()">
-      <div class="face-modal" (click)="$event.stopPropagation()">
-        <div class="face-modal-header">
-          <h3>{{ faceImage ? 'Update Face Photo' : 'Add Face Photo' }}</h3>
-          <button class="close-btn" (click)="closeFaceCamera()">✕</button>
-        </div>
+    @if (showFaceCamera) {
+      <div class="face-modal-overlay" (click)="closeFaceCamera()" role="dialog" aria-modal="true" aria-labelledby="face-modal-title">
+        <div class="face-modal" (click)="$event.stopPropagation()">
+          <div class="face-modal-header">
+            <h3 id="face-modal-title">{{ faceImage ? 'Update Face Photo' : 'Add Face Photo' }}</h3>
+            <button type="button" class="close-btn" (click)="closeFaceCamera()" aria-label="Close face scanner">&times;</button>
+          </div>
 
-        <div class="video-wrapper">
-          <video #webcamVideo autoplay muted playsinline class="webcam-video"></video>
-          <canvas #webcamCanvas class="webcam-canvas"></canvas>
-          <div *ngIf="loadingModels" class="models-loader">
-            <div class="spinner"></div>
-            <span>Loading face detection...</span>
+          <div class="scanner-frame" [class.is-ready]="faceDetected">
+            <div class="video-wrapper scanner-viewport">
+              <video #webcamVideo autoplay muted playsinline class="webcam-video"></video>
+              <canvas #webcamCanvas class="webcam-canvas"></canvas>
+              <div class="scanner-reticle" aria-hidden="true">
+                <span class="scanner-corner scanner-corner--tl"></span>
+                <span class="scanner-corner scanner-corner--tr"></span>
+                <span class="scanner-corner scanner-corner--bl"></span>
+                <span class="scanner-corner scanner-corner--br"></span>
+              </div>
+              @if (loadingModels) {
+                <div class="models-loader scanner-loader">
+                  <div class="spinner scanner-loader-ring" aria-hidden="true"></div>
+                  <span>Loading face detection...</span>
+                </div>
+              }
+            </div>
+
+            <p class="face-status scanner-status-pill" [class.detected]="faceDetected" [class.is-success]="faceDetected" [class.not-detected]="!faceDetected">
+              {{ faceStatusMessage }}
+            </p>
+          </div>
+
+          <div class="face-modal-actions">
+            <button type="button" class="cancel-face-btn vault-btn-secondary" (click)="closeFaceCamera()">Cancel</button>
+            <button type="button" class="save-face-btn vault-btn-primary" [disabled]="!faceDetected || savingFace" (click)="saveFace()">
+              {{ savingFace ? 'Saving...' : 'Save Face Photo' }}
+            </button>
           </div>
         </div>
-
-        <p class="face-status" [class.detected]="faceDetected" [class.not-detected]="!faceDetected">
-          {{ faceStatusMessage }}
-        </p>
-
-        <div class="face-modal-actions">
-          <button class="save-face-btn" [disabled]="!faceDetected || savingFace" (click)="saveFace()">
-            {{ savingFace ? 'Saving...' : 'Save Face Photo' }}
-          </button>
-          <button class="cancel-face-btn" (click)="closeFaceCamera()">Cancel</button>
-        </div>
       </div>
-    </div>
+    }
     <!-- ──────────────────────────────────────────────────────────────── -->
 
+    <div class="toolbar-row">
+      <div class="search-container">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input
+          type="search"
+          class="input-search"
+          placeholder="Search documents by title..."
+          aria-label="Search documents"
+          [(ngModel)]="searchTerm"
+          (input)="filterDocuments()" />
+      </div>
+
+      <div class="filter-pills" role="group" aria-label="Filter documents by type">
+        <button type="button" class="filter-pill" [class.is-active]="activeFilter === 'all'" (click)="setFilter('all')">All</button>
+        <button type="button" class="filter-pill" [class.is-active]="activeFilter === 'image'" (click)="setFilter('image')">Images</button>
+        <button type="button" class="filter-pill" [class.is-active]="activeFilter === 'pdf'" (click)="setFilter('pdf')">PDFs</button>
+      </div>
+    </div>
+
     <div class="upload-files">
-      <p>Recently uploaded </p>
-      <div *ngIf="show" class="file-container">
-        <div class="card-container">
-          <div class="card" *ngFor="let document of documentsData" (click)="delete(document)">
-            <div class="img-container">
-              <img *ngIf="isImage(document.document_url || document.document)" src="{{ document.document_url }}" alt="image preview">
-              <img *ngIf="!isImage(document.document_url || document.document)" src="/pdf-icon.png" alt="pdf icon">
-            </div>
-            <div class="filename">
-              <p> {{ document.title }} </p>
-            </div>
+      <div class="section-header">
+        <h2>Recently uploaded</h2>
+        <span class="section-count tabular-nums">{{ count }} {{ count === 1 ? 'item' : 'items' }}</span>
+      </div>
+
+      @if (isLoading) {
+        <div class="file-container">
+          <div class="skeleton-grid" aria-label="Loading documents">
+            @for (item of [1, 2, 3, 4, 5, 6]; track item) {
+              <div class="skeleton-card">
+                <div class="skeleton-thumb"></div>
+                <div class="skeleton-line"></div>
+              </div>
+            }
           </div>
         </div>
-      </div>
-      <div *ngIf="noData" class="nofile">
-        <div class="img-container">
-          <img src="no_datafound.png" alt="">
-        </div>
-      </div>
+      } @else {
+        @if (show) {
+          <div class="file-container">
+            <div class="card-container">
+              @for (document of documentsData; track document) {
+                <div class="card" (click)="delete(document)" tabindex="0" (keydown.enter)="delete(document)" role="button">
+                  <div class="card-top-bar">
+                    <span class="doc-badge" [class.doc-badge--img]="isImage(document.document_url || document.document)" [class.doc-badge--pdf]="!isImage(document.document_url || document.document)">
+                      {{ isImage(document.document_url || document.document) ? 'IMG' : 'PDF' }}
+                    </span>
+                    <span class="preview-cue">Preview</span>
+                  </div>
+                  <div class="img-container">
+                    @if (isImage(document.document_url || document.document)) {
+                      <img [src]="document.document_url" alt="{{ document.title }} preview">
+                    } @else {
+                      <img src="/pdf-icon.png" alt="PDF document icon">
+                    }
+                  </div>
+                  <div class="filename">
+                    <p>{{ document.title }}</p>
+                  </div>
+                </div>
+              }
+            </div>
+          </div>
+        }
+
+        @if (noData) {
+          <div class="empty-state">
+            @if (allDocuments.length === 0) {
+              <img src="no_datafound.png" alt="Empty vault illustration">
+              <h3>Your vault is empty</h3>
+              <p>Upload your academic certificates, transcripts, or ID cards to get started.</p>
+              <a routerLink="/upload" class="vault-btn-primary">Upload First Document</a>
+            } @else {
+              <h3>No matching documents</h3>
+              <p>No files matched your current search or filter.</p>
+              <button type="button" class="vault-btn-secondary" (click)="clearSearchAndFilter()">Clear Filters</button>
+            }
+          </div>
+        }
+      }
     </div>
   </div>
 </div>

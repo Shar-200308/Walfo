@@ -1,4 +1,4 @@
-/* ── Mobile Floating Menu Button (Hidden on tablet/desktop) ── */
+/* ── Mobile Floating Toggle ── */
 .mobile-toggle-btn {
   position: fixed;
   top: 14px;
@@ -6,37 +6,35 @@
   z-index: 90;
   width: 42px;
   height: 42px;
-  border-radius: 50%;
-  background: #3e3e3e;
-  color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  border-radius: 10px;
+  background: var(--vault-bg);
+  color: var(--accent-mint);
+  border: 1px solid var(--vault-border);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.25);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  outline: none;
-  transition: all 0.2s ease;
+  transition: transform 0.15s ease, background-color 0.2s ease;
 }
 
 .mobile-toggle-btn:active {
-  transform: scale(0.92);
+  transform: scale(0.94);
 }
 
-/* ── Mobile Backdrop Overlay ── */
 .mobile-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(2px);
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(3px);
   z-index: 95;
   animation: fadeIn 0.2s ease;
 }
 
-/* ── Navbar Drawer (Mobile-First) ── */
+/* ── Sidebar / Drawer ── */
 .navbar {
-  background-color: #2b2b2b;
-  width: 260px;
+  background-color: var(--vault-bg);
+  width: 264px;
   height: 100%;
   height: 100dvh;
   max-height: 100dvh;
@@ -46,11 +44,11 @@
   bottom: 0;
   display: flex;
   flex-direction: column;
-  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  border-right: 1px solid var(--vault-border);
+  transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
   transform: translateX(-100%);
   z-index: 100;
-  box-shadow: 4px 0 20px rgba(0, 0, 0, 0.3);
-  box-sizing: border-box;
+  box-shadow: 6px 0 24px rgba(15, 23, 42, 0.35);
   padding-bottom: max(16px, env(safe-area-inset-bottom, 16px));
 }
 
@@ -58,147 +56,140 @@
   transform: translateX(0);
 }
 
-.navbar-header-mobile {
+.navbar-brand {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 20px 18px 15px 18px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 18px 16px 14px;
+  border-bottom: 1px solid var(--vault-border);
+}
+
+.brand-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.brand-mark {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--accent-mint-soft);
+  border: 1px solid rgba(156, 238, 105, 0.35);
+  color: var(--accent-mint);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .navbar-logo {
   font-family: "Kalam", cursive;
-  color: #9cee69;
+  color: var(--accent-mint);
   font-size: 26px;
   font-weight: 700;
+  line-height: 1;
 }
 
 .close-drawer-btn {
-  background: transparent;
-  border: none;
-  color: #fff;
-  font-size: 20px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--vault-border);
+  color: #e2e8f0;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
-  padding: 4px 8px;
-  border-radius: 4px;
+}
+
+.close-drawer-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
 }
 
 .menu {
   display: flex;
   flex-direction: column;
   flex: 1;
-  padding: 16px 14px;
+  padding: 16px 12px;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  gap: 4px;
-}
-
-.menu-container ul {
-  display: flex;
-  flex-direction: column;
   gap: 8px;
-  margin: 0;
-  padding: 0;
 }
 
-.nav-link {
-  list-style: none;
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  padding: 12px 14px;
-  border-radius: 8px;
-  cursor: pointer;
-  color: #e0e0e0;
-  font-size: 15px;
-  font-weight: 500;
-  transition: all 0.2s ease;
-  user-select: none;
-  touch-action: manipulation;
-}
-
-.nav-link:hover {
-  background-color: rgba(255, 255, 255, 0.08);
-  color: #fff;
-}
-
-.active {
-  background-color: #3e3e3e !important;
-  color: #9cee69 !important;
-  font-weight: 600;
-}
-
-.active svg path,
-.active svg {
-  fill: #9cee69 !important;
-  stroke: #9cee69 !important;
-}
-
-/* ── Menu Divider ── */
-.menu-divider {
-  height: 1px;
-  background: rgba(255, 255, 255, 0.12);
-  margin: 10px 4px;
-}
-
-/* ── Logout Section ── */
+.menu-container ul,
 .logout {
   display: flex;
   flex-direction: column;
+  gap: 6px;
   margin: 0;
   padding: 0;
+  list-style: none;
+}
+
+.nav-link {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 11px 14px;
+  border-radius: 10px;
+  cursor: pointer;
+  color: #cbd5e1;
+  font-size: 0.94rem;
+  font-weight: 600;
+  transition: background-color 0.18s ease, color 0.18s ease;
+  user-select: none;
+}
+
+.nav-link:hover {
+  background-color: var(--vault-surface);
+  color: #ffffff;
+}
+
+.nav-link.active {
+  background-color: var(--vault-surface-hover);
+  color: var(--accent-mint);
+  box-shadow: inset 3px 0 0 var(--accent-mint);
+}
+
+.nav-link .icon-fill,
+.nav-link .icon-stroke {
+  flex-shrink: 0;
+}
+
+.menu-divider {
+  height: 1px;
+  background: var(--vault-border);
+  margin: 10px 4px;
 }
 
 .logout-item {
-  color: #ff7675;
-  transition: all 0.2s ease;
-}
-
-.logout-item svg path {
-  fill: #ff7675;
-  transition: fill 0.2s ease;
+  color: #fca5a5;
 }
 
 .logout-item:hover,
 .logout-item:active {
-  background-color: rgba(231, 76, 60, 0.16);
-  color: #ff5252;
+  background-color: rgba(220, 38, 38, 0.18);
+  color: #fecaca;
 }
 
-.logout-item:hover svg path,
-.logout-item:active svg path {
-  fill: #ff5252;
-}
-
-.logout-item a {
-  color: inherit !important;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-/* ── Desktop & Tablet View (>= 640px) ── */
+/* ── Desktop & Tablet (>= 640px) ── */
 @media screen and (min-width: 640px) {
   .mobile-toggle-btn,
   .mobile-backdrop,
-  .navbar-header-mobile {
+  .close-drawer-btn {
     display: none !important;
   }
 
   .navbar {
-    width: 220px;
+    width: var(--sidebar-width);
     transform: translateX(0) !important;
-    box-shadow: 2px 0 10px rgba(0, 0, 0, 0.1);
-    background-color: #2b2b2b;
+    box-shadow: none;
     padding-bottom: 20px;
   }
 
   .menu {
-    padding: 30px 14px 20px 14px;
-    gap: 0;
-  }
-
-  .menu-container ul {
-    gap: 10px;
+    padding: 20px 12px;
   }
 
   .menu-divider {
@@ -207,112 +198,80 @@
 
   .logout {
     margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px solid var(--vault-border);
   }
-}
-
-ul li {
-  list-style: none;
-  display: flex;
-  gap: 5px;
-  align-items: center;
-}
-ul li a {
-  text-decoration: none;
-  color: white;
-  font-family: "Karla", sans-serif;
-  cursor: pointer;
-}
-
-@media screen and (min-width: 1024px) {
-
 }
 
 /* ── Logout Confirmation Modal ── */
 .logout-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+  background: rgba(15, 23, 42, 0.65);
   backdrop-filter: blur(4px);
   z-index: 999;
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 16px;
   animation: fadeIn 0.2s ease;
 }
 
-@keyframes fadeIn {
-  from { opacity: 0; }
-  to   { opacity: 1; }
-}
-
 .logout-modal {
-  background: #fff;
-  border-radius: 16px;
-  padding: 36px 32px 28px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 28px 24px 24px;
   text-align: center;
-  box-shadow: 0 20px 60px rgba(0,0,0,0.25);
-  min-width: 300px;
-  animation: slideUp 0.25s ease;
-}
-
-@keyframes slideUp {
-  from { transform: translateY(30px); opacity: 0; }
-  to   { transform: translateY(0);    opacity: 1; }
+  box-shadow: var(--shadow-modal);
+  width: 100%;
+  max-width: 360px;
+  animation: slideUp 0.22s ease;
 }
 
 .logout-icon {
-  margin-bottom: 14px;
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 14px;
+  border-radius: 50%;
+  background: var(--danger-soft);
+  color: var(--danger);
+  border: 1px solid var(--danger-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .logout-modal h3 {
-  font-family: 'Karla', sans-serif;
-  font-size: 1.4rem;
-  font-weight: 700;
-  color: #1a1a2e;
-  margin: 0 0 8px;
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  margin-bottom: 8px;
 }
 
 .logout-modal p {
-  font-family: 'Karla', sans-serif;
-  font-size: 0.95rem;
-  color: #666;
-  margin: 0 0 26px;
+  font-size: 0.92rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+  margin-bottom: 22px;
 }
 
 .logout-actions {
   display: flex;
-  gap: 12px;
+  gap: 10px;
   justify-content: center;
 }
 
-.btn-no, .btn-yes {
-  padding: 10px 28px;
-  border-radius: 8px;
-  border: none;
-  font-family: 'Karla', sans-serif;
-  font-size: 0.95rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s ease;
+.logout-actions button {
+  flex: 1;
 }
 
-.btn-no {
-  background: #f0f0f0;
-  color: #444;
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
-.btn-no:hover {
-  background: #e0e0e0;
-  transform: translateY(-1px);
-}
-
-.btn-yes {
-  background: #e74c3c;
-  color: #fff;
-}
-
-.btn-yes:hover {
-  background: #c0392b;
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(231,76,60,0.4);
+@keyframes slideUp {
+  from { transform: translateY(16px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
 }

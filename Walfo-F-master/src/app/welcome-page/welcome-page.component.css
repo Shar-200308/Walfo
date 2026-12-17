@@ -1,64 +1,85 @@
-.full-container {
+.welcome-overlay {
   height: 100dvh;
   width: 100%;
-  background-color: #f8f9fa;
+  background:
+    radial-gradient(circle at 50% 18%, rgba(156, 238, 105, 0.2), transparent 46%),
+    var(--bg-canvas);
   position: fixed;
   z-index: 10000;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
-  box-sizing: border-box;
+  padding: 20px;
 }
 
-.container {
+.welcome-card {
   width: 100%;
-  max-width: 460px;
-  margin: 0 auto;
+  max-width: 480px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 32px 24px;
   text-align: center;
+  box-shadow: var(--shadow-modal);
 }
 
-.img-con {
+.welcome-pill {
+  display: inline-flex;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--vault-bg);
+  color: var(--accent-mint);
+  font-size: 0.75rem;
+  font-weight: 700;
+  margin-bottom: 16px;
+}
+
+.welcome-art {
   width: 100%;
-  max-width: 260px;
-  height: auto;
-  margin: 0 auto 1.5rem auto;
+  max-width: 230px;
+  margin: 0 auto 1.25rem;
 }
 
-.img-con img {
+.welcome-art img {
   width: 100%;
   height: auto;
   object-fit: contain;
 }
 
-.bold-text h1 {
-  font-size: clamp(1.4rem, 5vw, 2rem);
-  font-weight: 700;
-  color: #1a1a2e;
-  text-align: center;
-  margin-bottom: 0.75rem;
-  line-height: 1.25;
+.welcome-card h1 {
+  font-size: clamp(1.4rem, 4.5vw, 1.85rem);
+  font-weight: 800;
+  color: var(--text-primary);
+  margin-bottom: 0.6rem;
+  line-height: 1.2;
 }
 
-.bold-text h2 {
-  font-size: clamp(0.95rem, 3.5vw, 1.15rem);
-  font-weight: 400;
-  color: #495057;
-  text-align: center;
-  line-height: 1.45;
+.welcome-card p {
+  font-size: 0.96rem;
+  color: var(--text-secondary);
+  line-height: 1.5;
   margin-bottom: 1.5rem;
 }
 
-.icon {
-  margin-top: 1rem;
+.welcome-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
-@media screen and (min-width: 640px) {
-  .container {
-    max-width: 540px;
-  }
+.welcome-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2.5px solid var(--border-strong);
+  border-top-color: var(--accent-mint-dark);
+  border-radius: 50%;
+  animation: walfoSpin 0.85s linear infinite;
 }

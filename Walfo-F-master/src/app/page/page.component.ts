@@ -1,9 +1,10 @@
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 
 @Component({
   selector: 'app-page',
   standalone: false,
   templateUrl: './page.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './page.component.css'
 })
 export class PageComponent {

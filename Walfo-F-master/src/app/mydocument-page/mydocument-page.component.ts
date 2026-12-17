@@ -1,61 +1,92 @@
-import {Component, OnInit, ViewChild} from '@angular/core';
-import {WebService} from '../web.service';
-import {DialogComponent} from '../dialog/dialog.component';
+import { Component, OnInit, ViewChild, ChangeDetectionStrategy } from '@angular/core';
+import { WebService } from '../web.service';
+import { DialogComponent } from '../dialog/dialog.component';
 
 @Component({
   selector: 'app-mydocument-page',
   standalone: false,
   templateUrl: './mydocument-page.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './mydocument-page.component.css'
 })
 export class MydocumentPageComponent implements OnInit {
 
   public documentsData: any[] = [];
+  public allDocuments: any[] = [];
+  public searchTerm = '';
+  public activeFilter: 'all' | 'image' | 'pdf' = 'all';
 
   show = false;
   noData = false;
+  isLoading = true;
 
   @ViewChild('Dialog') dialog: DialogComponent | any;
 
   constructor(private web: WebService) {
-
   }
 
-  getData(){
-    this.web.getDocuments().subscribe((response: any) => {
-      const res = response;
-      if(res.status){
-        this.documentsData = res.data;
-        if(this.documentsData.length > 0){
-          this.noData = false
-          this.show = true;
+  getData() {
+    this.isLoading = true;
+    this.web.getDocuments().subscribe({
+      next: (response: any) => {
+        const res = response;
+        this.isLoading = false;
+        if (res && res.status) {
+          this.allDocuments = res.data || [];
+          this.filterDocuments();
+        } else {
+          this.filterDocuments();
         }
-        else {
-          this.show = false;
-          this.noData = true;
-        }
+      },
+      error: () => {
+        this.isLoading = false;
+        this.filterDocuments();
       }
     });
   }
 
-  openDialog(data: any){
+  setFilter(filter: 'all' | 'image' | 'pdf') {
+    this.activeFilter = filter;
+    this.filterDocuments();
+  }
+
+  clearSearchAndFilter() {
+    this.searchTerm = '';
+    this.activeFilter = 'all';
+    this.filterDocuments();
+  }
+
+  filterDocuments() {
+    const q = this.searchTerm.toLowerCase().trim();
+    this.documentsData = this.allDocuments.filter((doc: any) => {
+      const matchesTitle = !q || (doc.title || '').toLowerCase().includes(q);
+      if (!matchesTitle) return false;
+      if (this.activeFilter === 'all') return true;
+      const isImg = this.isImage(doc.document_url || doc.document);
+      return this.activeFilter === 'image' ? isImg : !isImg;
+    });
+    this.show = this.documentsData.length > 0;
+    this.noData = !this.isLoading && this.documentsData.length === 0;
+  }
+
+  openDialog(data: any) {
     this.dialog.showDialog = true;
     this.dialog.dialogData = data;
     this.dialog.parent_component = this;
   }
 
-  getURL(source: any){
-    return this.web.serverIp+source
+  getURL(source: any) {
+    return this.web.serverIp + source;
   }
 
   ngOnInit() {
     this.getData();
   }
 
-  isImage(fileUrl: string): boolean{
-    const  ext = fileUrl.split('.').pop()?.toLowerCase();
-    return ['jpg','jpeg','png', 'gif'].includes(ext || '');
+  isImage(fileUrl: string): boolean {
+    if (!fileUrl) return false;
+    const cleanUrl = fileUrl.split('?')[0].split('#')[0];
+    const ext = cleanUrl.split('.').pop()?.toLowerCase();
+    return ['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext || '');
   }
-
-
 }

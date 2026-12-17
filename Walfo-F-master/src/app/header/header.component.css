@@ -1,30 +1,52 @@
-header {
+.site-header {
   position: fixed;
   top: 0;
   left: 0;
   width: 100%;
+  height: var(--header-height);
   z-index: 1000;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
+  background: rgba(19, 23, 32, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--vault-border);
 }
 
-nav {
-  background-color: #2b2b2b;
+.header-nav {
+  max-width: 1200px;
+  height: 100%;
+  margin: 0 auto;
   display: flex;
-  width: 100%;
-  height: 65px;
   align-items: center;
   justify-content: space-between;
-  padding: 0 18px;
-  box-sizing: border-box;
+  padding: 0 16px;
 }
 
 .logo {
-  font-family: "Kalam", cursive;
-  color: #9cee69;
-  font-weight: 700;
-  font-size: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   text-decoration: none;
-  display: inline-block;
+  border-radius: var(--radius-sm);
+  padding: 4px 6px;
+}
+
+.logo-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--accent-mint-soft);
+  border: 1px solid rgba(156, 238, 105, 0.35);
+  color: var(--accent-mint);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.logo-text {
+  font-family: "Kalam", cursive;
+  color: var(--accent-mint);
+  font-weight: 700;
+  font-size: 26px;
   line-height: 1;
 }
 
@@ -34,52 +56,53 @@ nav {
   align-items: center;
 }
 
-nav #login,
-nav #signup {
+#login,
+#signup {
   text-decoration: none;
-  font-family: "Karla", sans-serif;
-  font-size: 14px;
-  font-weight: 600;
-  padding: 7px 14px;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  line-height: 1;
+  font-size: 0.9rem;
+  font-weight: 700;
+  padding: 8px 16px;
+  border-radius: var(--radius-sm);
+  transition: all 0.18s ease;
+  line-height: 1.2;
 }
 
-nav #login {
-  color: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.25);
+#login {
+  color: #e2e8f0;
+  border: 1px solid rgba(255, 255, 255, 0.22);
   background: transparent;
 }
 
-nav #login:hover {
-  background: rgba(255, 255, 255, 0.1);
+#login:hover,
+#login.is-active {
+  background: rgba(255, 255, 255, 0.12);
   border-color: rgba(255, 255, 255, 0.5);
+  color: #ffffff;
 }
 
-nav #signup {
-  color: #1a1a2e;
-  background-color: #9cee69;
-  border: 1px solid #2b8a3e;
+#signup {
+  color: var(--accent-mint-ink);
+  background-color: var(--accent-mint);
+  border: 1px solid rgba(156, 238, 105, 0.6);
 }
 
-nav #signup:hover {
-  background-color: #8ce99a;
+#signup:hover,
+#signup.is-active {
+  background-color: var(--accent-mint-hover);
   transform: translateY(-1px);
 }
 
-nav #login:active,
-nav #signup:active {
-  transform: scale(0.96);
+#login:active,
+#signup:active {
+  transform: scale(0.97);
 }
 
 @media screen and (min-width: 640px) {
-  nav {
+  .header-nav {
     padding: 0 32px;
   }
-  
-  .logo {
-    font-size: 32px;
+
+  .logo-text {
+    font-size: 29px;
   }
 }

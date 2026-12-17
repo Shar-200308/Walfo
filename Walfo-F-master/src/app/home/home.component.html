@@ -1,21 +1,85 @@
-<section>
-  <div class="body">
-    <div class="center">
-      <div class="container">
-        <div class="para-container">
-          <h1>Securely Store Your Academic Documents</h1>
-          <p>
-            Walfo helps you organize and protect your important student documents —
-            certificates, ID cards, mark sheets — all in one safe digital space.
-          </p>
-          <div class="button-container">
-            <button (click)="this.router.navigate(['/login'])">Upload documents</button>
-          </div>
-        </div>
-        <div class="img-container">
-          <img src="/home_img.png" alt="">
+<section class="hero-section">
+  <div class="hero-shell">
+    <div class="hero-grid">
+      <div class="hero-copy">
+        <span class="hero-pill">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <path d="m9 12 2 2 4-4"></path>
+          </svg>
+          Biometric Liveness &bull; Encrypted Student Vault
+        </span>
+        <h1>Securely Store Your Academic Documents</h1>
+        <p>
+          Walfo helps you organize, verify, and protect your critical student records —
+          certificates, ID cards, and mark sheets — behind 3D face liveness and OTP protection.
+        </p>
+        <div class="hero-actions">
+          <button type="button" class="vault-btn-primary hero-cta" (click)="this.router.navigate(['/login'])">
+            Upload documents
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+              <polyline points="12 5 19 12 12 19"></polyline>
+            </svg>
+          </button>
+          <button type="button" class="vault-btn-secondary hero-cta" (click)="this.router.navigate(['/signup'])">
+            Create Account
+          </button>
         </div>
       </div>
+
+      <div class="hero-visual">
+        <div class="visual-frame">
+          <div class="visual-topbar" aria-hidden="true">
+            <span class="dot"></span>
+            <span class="dot"></span>
+            <span class="dot"></span>
+            <span class="visual-tag">Student Vault Ready</span>
+          </div>
+          <img src="/home_img.png" alt="Walfo secure student document vault illustration">
+        </div>
+      </div>
+    </div>
+
+    <div class="features-grid">
+      <article class="feature-card">
+        <div class="feature-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <circle cx="12" cy="11" r="2.5"></circle>
+          </svg>
+        </div>
+        <h2>Biometric Liveness</h2>
+        <p>Real-time facial alignment and directional head-turn checks guard every sign-in against spoofing.</p>
+      </article>
+
+      <article class="feature-card">
+        <div class="feature-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="16" y1="13" x2="8" y2="13"></line>
+            <line x1="16" y1="17" x2="8" y2="17"></line>
+          </svg>
+        </div>
+        <h2>Cloud Document Vault</h2>
+        <p>Store PDFs and high-res ID scans with instant preview, quick filtering, and one-click downloads.</p>
+      </article>
+
+      <article class="feature-card">
+        <div class="feature-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="2" width="16" height="20" rx="2"></rect>
+            <line x1="8" y1="6" x2="16" y2="6"></line>
+            <line x1="8" y1="11" x2="10" y2="11"></line>
+            <line x1="14" y1="11" x2="16" y2="11"></line>
+            <line x1="8" y1="15" x2="10" y2="15"></line>
+            <line x1="14" y1="15" x2="16" y2="15"></line>
+          </svg>
+        </div>
+        <h2>CGPA Calculator</h2>
+        <p>Convert semester marks directly into 10-point grade scores and track your cumulative GPA.</p>
+      </article>
     </div>
   </div>
 </section>

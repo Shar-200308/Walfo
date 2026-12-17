@@ -13,7 +13,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 import os
 from pathlib import Path
 
-from django.conf.global_settings import MEDIA_URL
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -25,10 +25,15 @@ load_dotenv(BASE_DIR / '.env')
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.environ.get('SECRET_KEY', 'django-insecure-fallback-key-change-in-production')
+DEBUG = os.environ.get('DEBUG', 'False').strip().lower() == 'true'
 
-DEBUG = os.environ.get('DEBUG', 'True').strip().lower() == 'true'
+# SECURITY WARNING: keep the secret key used in production secret!
+SECRET_KEY = os.environ.get('SECRET_KEY')
+if not SECRET_KEY:
+    if DEBUG:
+        SECRET_KEY = 'django-insecure-dev-only-key'
+    else:
+        raise ImproperlyConfigured("SECRET_KEY environment variable must be set when DEBUG is False.")
 
 ALLOWED_HOSTS = [
     h.strip()
@@ -106,10 +111,12 @@ REST_FRAMEWORK = {
     'DEFAULT_THROTTLE_CLASSES': [
         'rest_framework.throttling.AnonRateThrottle',
         'rest_framework.throttling.UserRateThrottle',
+        'rest_framework.throttling.ScopedRateThrottle',
     ],
     'DEFAULT_THROTTLE_RATES': {
         'anon': '30/min',
         'user': '120/min',
+        'otp': '10/min',
     },
 }
 
@@ -168,6 +175,9 @@ USE_TZ = True
 CORS_ALLOWED_ORIGINS = [
     "http://127.0.0.1:8000",
     "http://localhost:4200",
+    "http://localhost",
+    "https://localhost",
+    "capacitor://localhost",
     "https://walfo-app.netlify.app",
     "https://walfovault.netlify.app",
 ]
@@ -175,7 +185,6 @@ CORS_ALLOWED_ORIGINS = [
 CORS_ALLOWED_ORIGIN_REGEXES = [
     r"^http://localhost:\d+$",
     r"^http://127.0.0.1:\d+$",
-    r"^https://.*\.netlify\.app$",
 ]
 
 CORS_ALLOW_CREDENTIALS = True
@@ -183,12 +192,19 @@ CORS_ALLOW_CREDENTIALS = True
 CSRF_TRUSTED_ORIGINS = [
     "https://walfo-app.netlify.app",
     "https://walfovault.netlify.app",
-    "https://*.netlify.app",
-    "https://*.onrender.com",
-    "https://*.railway.app",
     "http://localhost:4200",
     "http://127.0.0.1:4200",
+    "http://localhost",
+    "https://localhost",
+    "capacitor://localhost",
 ]
+
+if not DEBUG:
+    SECURE_SSL_REDIRECT = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 
 
@@ -204,13 +220,12 @@ os.makedirs(STATIC_ROOT, exist_ok=True)
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
-# settings.py
+# Email configuration (Django 6.1+ MAILERS)
 
-EMAIL_BACKEND = 'walfo_config.email_backend.UniversalHttpEmailBackend'
-EMAIL_HOST = 'smtp.gmail.com'
-EMAIL_PORT = 587
-EMAIL_USE_TLS = True
-EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', 'walfowallet@gmail.com')
-EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '').replace(' ', '').strip()
-EMAIL_TIMEOUT = 5
-DEFAULT_FROM_EMAIL = EMAIL_HOST_USER
+MAILERS = {
+    'default': {
+        'BACKEND': 'walfo_config.email_backend.UniversalHttpEmailBackend',
+    },
+}
+_EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', 'walfowallet@gmail.com')
+DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL') or _EMAIL_HOST_USER

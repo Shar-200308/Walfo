@@ -9,7 +9,7 @@ import { HeaderComponent } from './header/header.component';
 import { SignupPageComponent } from './signup-page/signup-page.component';
 import {FormsModule, ReactiveFormsModule} from '@angular/forms';
 import { ToasterComponent } from './toaster/toaster.component';
-import {HttpClientModule} from "@angular/common/http";
+import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
 import { WelcomePageComponent } from './welcome-page/welcome-page.component';
 import { DashboardComponent } from './dashboard/dashboard.component';
 import { NavbarComponent } from './navbar/navbar.component';
@@ -18,7 +18,7 @@ import { UploadDocumentComponent } from './upload-document/upload-document.compo
 import { PageComponent } from './page/page.component';
 import { DialogComponent } from './dialog/dialog.component';
 import {IMAGE_CONFIG} from '@angular/common';
-import { PdfViewerModule } from 'ng2-pdf-viewer';
+import { PdfViewerComponent } from 'ng2-pdf-viewer';
 import { CgpaCalculatorComponent } from './cgpa-calculator/cgpa-calculator.component';
 import { ForgotPasswordComponent } from './forgot-password/forgot-password.component';
 
@@ -46,11 +46,11 @@ import { ForgotPasswordComponent } from './forgot-password/forgot-password.compo
     BrowserModule,
     AppRoutingModule,
     ReactiveFormsModule,
-    HttpClientModule,
     FormsModule,
-    PdfViewerModule
+    PdfViewerComponent
   ],
   providers: [
+    provideHttpClient(withInterceptorsFromDi()),
     {
       provide: IMAGE_CONFIG,
       useValue: {

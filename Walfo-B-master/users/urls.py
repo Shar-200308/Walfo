@@ -14,7 +14,7 @@ urlpatterns = [
    path('upload-document', saveDocument),
    path('get-documents', getUserDocuments),
    path('validate-token',validate_token),
-   path('delete-document/<str:d_id>', deleteDocument),
+   path('delete-document/<int:d_id>', deleteDocument),
    path('search-user', search_user_by_id),
    path('forgot-password', forgot_password),
    path('reset-password', reset_password),

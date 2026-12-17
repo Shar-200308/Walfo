@@ -31,7 +31,7 @@ class UniversalHttpEmailBackend(BaseEmailBackend):
             # 1. Try Resend HTTPS API (Port 443 - Works on Render Free Tier)
             if resend_api_key:
                 try:
-                    sender = "Walfo <onboarding@resend.dev>"
+                    sender = os.environ.get('RESEND_FROM_EMAIL', '').strip() or "Walfo <onboarding@resend.dev>"
                     payload = {
                         "from": sender,
                         "to": to_emails,
@@ -95,7 +95,8 @@ class UniversalHttpEmailBackend(BaseEmailBackend):
                         username=os.environ.get('EMAIL_HOST_USER', ''),
                         password=os.environ.get('EMAIL_HOST_PASSWORD', '').replace(' ', '').strip(),
                         use_tls=True,
-                        timeout=5
+                        timeout=5,
+                        alias='smtp',
                     )
                     count = smtp.send_messages([msg])
                     if count > 0:
@@ -103,6 +104,6 @@ class UniversalHttpEmailBackend(BaseEmailBackend):
                         delivered = True
                 except Exception as smtp_err:
                     print(f"[SMTP Warning] Port 587 unreachable on this host: {smtp_err}")
-                    print(f"[WALFO BACKUP OTP LOG] To: {to_emails} | Subject: {subject} | Content:\n{body}")
+                    print(f"[Email Fallback] Failed to deliver email '{subject}' to {len(to_emails)} recipient(s)")
 
         return sent_count

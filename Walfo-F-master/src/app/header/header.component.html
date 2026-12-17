@@ -1,11 +1,18 @@
-<header>
-  <nav>
-    <div>
-      <a href="" class="logo">Walfo</a>
-    </div>
+<header class="site-header">
+  <nav class="header-nav" aria-label="Main navigation">
+    <a routerLink="/" class="logo" aria-label="Walfo home">
+      <span class="logo-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="11" width="16" height="10" rx="2.5"></rect>
+          <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+        </svg>
+      </span>
+      <span class="logo-text">Walfo</span>
+    </a>
+
     <div class="header-links">
-      <a id="login" (click)="this.router.navigate(['/login'])">Login</a>
-      <a id="signup" (click)="this.router.navigate(['/signup'])">Signup</a>
+      <a id="login" routerLink="/login" routerLinkActive="is-active">Login</a>
+      <a id="signup" routerLink="/signup" routerLinkActive="is-active">Signup</a>
     </div>
   </nav>
 </header>

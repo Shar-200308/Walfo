@@ -25,7 +25,8 @@ export class UserDetailsService {
   }
 
   isLoggedIn(): boolean {
-    return localStorage.getItem('studentToken') != null;
+    const token = localStorage.getItem('studentToken');
+    return Boolean(token && token.trim() && token !== 'null' && token !== 'undefined');
   }
 
   validateToken(): Observable<any> {

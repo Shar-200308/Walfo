@@ -63,7 +63,7 @@ export class WebService {
     let headers = new HttpHeaders({
       'Authorization': `token ${token}`
     })
-    return this.http.delete(this.serverIp + 'user/delete-document/'+ data, { headers })
+    return this.http.delete(this.serverIp + 'user/delete-document/' + encodeURIComponent(String(data)), { headers })
   }
 
   validateToken() {

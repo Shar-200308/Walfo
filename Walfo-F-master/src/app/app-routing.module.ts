@@ -6,7 +6,6 @@ import {SignupPageComponent} from './signup-page/signup-page.component';
 import {DashboardComponent} from './dashboard/dashboard.component';
 import { MydocumentPageComponent } from './mydocument-page/mydocument-page.component';
 import {UploadDocumentComponent} from './upload-document/upload-document.component';
-import {PageComponent} from './page/page.component';
 import {AuthService} from './auth.service';
 import {CgpaCalculatorComponent} from './cgpa-calculator/cgpa-calculator.component';
 import {ForgotPasswordComponent} from './forgot-password/forgot-password.component';

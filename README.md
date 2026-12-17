@@ -44,17 +44,17 @@ Walfo is a full-stack web application that lets students **securely store, manag
 ### Frontend (`Walfo-F-master`)
 | Technology | Version |
 |---|---|
-| Angular | 19.2 |
-| TypeScript | 5.7 |
-| ng2-pdf-viewer | 10.4 |
+| Angular | 22.3 |
+| TypeScript | 6.0 |
+| ng2-pdf-viewer | 11.1 |
 | RxJS | 7.8 |
 
 ### Backend (`Walfo-B-master`)
 | Technology | Version |
 |---|---|
-| Django | 6.0 |
-| Django REST Framework | 3.17 |
-| Cloudinary | 1.45 |
+| Django | 6.1 |
+| Django REST Framework | 3.18 |
+| Cloudinary | 1.48 |
 | SQLite | (default) |
 | python-dotenv | 1.2 |
 

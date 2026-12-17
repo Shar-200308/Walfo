@@ -26,7 +26,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     email = models.EmailField(unique=True)
     name = models.CharField(max_length=100, blank=True, null=True)
     password = models.CharField(max_length=128)
-    user_id = models.CharField(max_length=10, blank=True, null=True)
+    user_id = models.CharField(max_length=10, unique=True, blank=True, null=True)
     created_date = models.DateField(auto_now_add=True)
     created_time = models.TimeField(auto_now_add=True)
     is_active = models.BooleanField(default=True)
@@ -49,6 +49,7 @@ class User(AbstractBaseUser, PermissionsMixin):
 class CurrentWork(models.Model):
      email = models.EmailField()
      otp = models.CharField(max_length=4)
+     attempts = models.PositiveSmallIntegerField(default=0)
      created_at = models.DateTimeField(auto_now=True)
      
      class Meta:

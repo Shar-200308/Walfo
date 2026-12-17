@@ -18,23 +18,29 @@ Key fixes applied
 """
 
 import os
-import random
+import hmac
+import math
+import secrets
 import json
 import base64
 import threading
 from datetime import timezone, datetime, timedelta
-from email.mime.image import MIMEImage
+from email.message import MIMEPart
 
 from django.conf import settings
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 from django.core.mail import send_mail, EmailMultiAlternatives
 from django.utils import timezone as django_timezone
+from django.utils.html import escape
 
 from rest_framework import status
 from rest_framework.authentication import TokenAuthentication
-from rest_framework.decorators import api_view, authentication_classes, permission_classes
+from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 from rest_framework.authtoken.models import Token
+from rest_framework.throttling import SimpleRateThrottle
 
 from cloudinary.uploader import destroy
 import cloudinary.uploader
@@ -48,12 +54,54 @@ from users.serializers import UserSerializer, DocumentSerializer
 # ---------------------------------------------------------------------------
 
 OTP_EXPIRY_MINUTES = int(os.environ.get('OTP_EXPIRY_MINUTES', 10))
+MAX_OTP_ATTEMPTS = int(os.environ.get('MAX_OTP_ATTEMPTS', 5))
 FACE_MATCH_THRESHOLD = float(os.environ.get('FACE_MATCH_THRESHOLD', 0.60))   # Euclidean distance; lower = stricter match (default 0.60)
+MAX_DOCUMENT_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB
+ALLOWED_DOCUMENT_EXTENSIONS = {'.pdf', '.jpg', '.jpeg', '.png', '.webp'}
+
+
+class OtpRateThrottle(SimpleRateThrottle):
+    scope = 'otp'
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {
+            'scope': self.scope,
+            'ident': self.get_ident(request),
+        }
 
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+def _generate_otp() -> str:
+    """Generate a cryptographically secure 4-digit OTP."""
+    return ''.join(secrets.choice('0123456789') for _ in range(4))
+
+
+def _verify_otp_entry(otp_entry, submitted_otp: str) -> tuple[bool, str | None]:
+    """
+    Verify OTP with constant-time comparison and max-attempt lockout.
+    Returns (is_valid, error_message).
+    """
+    if _is_otp_expired(otp_entry):
+        otp_entry.delete()
+        return False, f'OTP has expired. Please request a new one (valid for {OTP_EXPIRY_MINUTES} minutes).'
+
+    if otp_entry.attempts >= MAX_OTP_ATTEMPTS:
+        otp_entry.delete()
+        return False, 'Too many invalid OTP attempts. Please request a new OTP.'
+
+    if hmac.compare_digest(str(otp_entry.otp), str(submitted_otp)):
+        return True, None
+
+    otp_entry.attempts += 1
+    if otp_entry.attempts >= MAX_OTP_ATTEMPTS:
+        otp_entry.delete()
+        return False, 'Too many invalid OTP attempts. Please request a new OTP.'
+    otp_entry.save(update_fields=['attempts'])
+    return False, 'Invalid OTP'
+
 
 def _is_otp_expired(otp_entry) -> bool:
     """Return True if the OTP is older than OTP_EXPIRY_MINUTES."""
@@ -67,20 +115,26 @@ def _euclidean_distance(a: list, b: list) -> float:
 
 
 def _validate_descriptor(descriptor) -> bool:
-    """Return True only if descriptor is a list of exactly 128 numeric values."""
+    """Return True only if descriptor is a list of exactly 128 finite numeric values (excluding bool)."""
     return (
         isinstance(descriptor, list)
         and len(descriptor) == 128
-        and all(isinstance(v, (int, float)) for v in descriptor)
+        and all(
+            isinstance(v, (int, float))
+            and not isinstance(v, bool)
+            and math.isfinite(v)
+            for v in descriptor
+        )
     )
 
 
 def generate_next_user_id():
-    last_user = User.objects.filter(user_id__startswith='5555').order_by('-user_id').first()
-    if last_user and last_user.user_id:
-        next_id = int(last_user.user_id) + 1
-    else:
-        next_id = 55550001
+    existing_ids = (
+        User.objects.filter(user_id__startswith='5555')
+        .values_list('user_id', flat=True)
+    )
+    numeric_ids = [int(uid) for uid in existing_ids if uid and uid.isdigit()]
+    next_id = (max(numeric_ids) + 1) if numeric_ids else 55550001
     return str(next_id).zfill(8)
 
 
@@ -89,18 +143,30 @@ def _send_email_async(subject: str, message: str, recipient_email: str):
     def _worker():
         try:
             print(f"[Walfo OTP Dispatch] Sending '{subject}' to {recipient_email}...")
-            print(f"[WALFO BACKUP OTP LOG] Recipient: {recipient_email} | Message: {message.strip()}")
             send_mail(
                 subject,
                 message,
                 settings.DEFAULT_FROM_EMAIL,
                 [recipient_email],
-                fail_silently=True,
             )
         except Exception as e:
             print(f"[Email Background Send Error]: {e}")
 
     threading.Thread(target=_worker, daemon=True).start()
+
+
+def _attach_inline_jpeg(msg: EmailMultiAlternatives, img_bytes: bytes, cid: str, filename: str):
+    """Attach raw JPEG bytes as an inline MIMEPart referenced by Content-ID."""
+    part = MIMEPart()
+    part.set_content(
+        img_bytes,
+        maintype='image',
+        subtype='jpeg',
+        disposition='inline',
+        filename=filename,
+        cid=f'<{cid}>',
+    )
+    msg.attach(part)
 
 
 # ===========================================================================
@@ -109,6 +175,7 @@ def _send_email_async(subject: str, message: str, recipient_email: str):
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
+@throttle_classes([OtpRateThrottle])
 def createUser(request):
     try:
         response_details = {
@@ -129,7 +196,7 @@ def createUser(request):
             })
         else:
             CurrentWork.objects.filter(email__iexact=email).delete()
-            otp = ''.join(random.choices('0123456789', k=4))
+            otp = _generate_otp()
             CurrentWork.objects.create(email=email, otp=otp)
             _send_email_async(
                 'Your Walfo account verification code',
@@ -146,17 +213,16 @@ def createUser(request):
         return Response(response_details)
     except Exception as e:
         print(f"[createUser Error]: {e}")
-        import traceback
-        traceback.print_exc()
         return Response({
             "status": False,
             "status_code": 500,
-            "message": f"Server error: {str(e)}",
+            "message": "Internal server error",
         }, status=500)
 
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
+@throttle_classes([OtpRateThrottle])
 def verifyOtp(request):
     response_details = {
         "status": False,
@@ -174,6 +240,16 @@ def verifyOtp(request):
         response_details['message'] = 'Email, name, password, and OTP are required'
         return Response(response_details)
 
+    if face_descriptor is not None and not _validate_descriptor(face_descriptor):
+        response_details['message'] = 'Invalid face descriptor. Must be a 128-element numeric array.'
+        return Response(response_details)
+
+    try:
+        validate_password(password)
+    except ValidationError as val_err:
+        response_details['message'] = ' '.join(val_err.messages)
+        return Response(response_details)
+
     try:
         otp_entry = CurrentWork.objects.filter(email__iexact=email).order_by('-created_at').first()
 
@@ -181,55 +257,52 @@ def verifyOtp(request):
             response_details['message'] = 'OTP not found for this email'
             return Response(response_details)
 
-        # ── Expiry check ────────────────────────────────────────────────────
-        if _is_otp_expired(otp_entry):
-            otp_entry.delete()
-            response_details['message'] = f'OTP has expired. Please request a new one (valid for {OTP_EXPIRY_MINUTES} minutes).'
+        is_valid, otp_error = _verify_otp_entry(otp_entry, otp)
+        if not is_valid:
+            response_details['message'] = otp_error
             return Response(response_details)
 
-        if str(otp_entry.otp) == str(otp):
-            if User.objects.filter(email__iexact=email).exists():
-                response_details['message'] = 'User already exists'
-            else:
-                descriptor_str = json.dumps(face_descriptor) if face_descriptor is not None else None
-
-                user = User.objects.create_user(
-                    email=email,
-                    password=password,
-                    name=name,
-                    user_id=generate_next_user_id(),
-                    face_descriptor=descriptor_str,
-                    face_image=face_image,
-                )
-                token, _ = Token.objects.get_or_create(user=user)
-
-                _send_email_async(
-                    'Welcome to Walfo – Your Student Document Vault',
-                    f"Hi {name},\n\n"
-                    "Thank you for creating an account on Walfo – your trusted vault for securely "
-                    "storing and managing student documents.\n"
-                    "We're excited to have you on board! You can now upload, access, and organise "
-                    "all your important documents in one place.\n\n"
-                    "If you have any questions or need support, feel free to reach out.\n\n"
-                    "Best regards,\nThe Walfo Team",
-                    email
-                )
-                otp_entry.delete()
-
-                response_details.update({
-                    "status": True,
-                    "status_code": 200,
-                    "message": "OTP verified and account created",
-                    "token": token.key,
-                    "user_id": user.user_id,
-                })
+        if User.objects.filter(email__iexact=email).exists():
+            response_details['message'] = 'User already exists'
         else:
-            response_details['message'] = 'Invalid OTP'
+            descriptor_str = json.dumps(face_descriptor) if face_descriptor is not None else None
+
+            user = User.objects.create_user(
+                email=email,
+                password=password,
+                name=name,
+                user_id=generate_next_user_id(),
+                face_descriptor=descriptor_str,
+                face_image=face_image,
+            )
+            token, _ = Token.objects.get_or_create(user=user)
+
+            _send_email_async(
+                'Welcome to Walfo – Your Student Document Vault',
+                f"Hi {name},\n\n"
+                "Thank you for creating an account on Walfo – your trusted vault for securely "
+                "storing and managing student documents.\n"
+                "We're excited to have you on board! You can now upload, access, and organise "
+                "all your important documents in one place.\n\n"
+                "If you have any questions or need support, feel free to reach out.\n\n"
+                "Best regards,\nThe Walfo Team",
+                email
+            )
+            otp_entry.delete()
+
+            response_details.update({
+                "status": True,
+                "status_code": 200,
+                "message": "OTP verified and account created",
+                "token": token.key,
+                "user_id": user.user_id,
+            })
 
     except Exception as e:
+        print(f"[verifyOtp Error]: {e}")
         response_details.update({
             "status_code": 500,
-            "message": "Internal server error: " + str(e),
+            "message": "Internal server error",
         })
 
     return Response(response_details)
@@ -237,53 +310,18 @@ def verifyOtp(request):
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
+@throttle_classes([OtpRateThrottle])
 def requestOtpWithPassword(request):
-    response_details = {
+    return Response({
         "status": False,
-        "status_code": 400,
-        "message": "An error occurred during processing",
-    }
-
-    email = (request.data.get('email') or '').strip().lower()
-    password = request.data.get('password')
-    if not email or not password:
-        response_details['message'] = 'Email and password are required'
-        return Response(response_details)
-
-    try:
-        user = User.objects.filter(email__iexact=email).first()
-        if not user:
-            response_details['message'] = 'User does not exist'
-            return Response(response_details)
-        if not user.check_password(password):
-            response_details['message'] = 'Incorrect password'
-            return Response(response_details)
-
-        CurrentWork.objects.filter(email__iexact=email).delete()
-        otp = ''.join(random.choices('0123456789', k=4))
-        CurrentWork.objects.create(email=email, otp=otp)
-        _send_email_async(
-            'Your Walfo OTP Code',
-            f'Your login OTP code is: {otp}\n\n'
-            f'This code expires in {OTP_EXPIRY_MINUTES} minutes.',
-            email
-        )
-
-        response_details.update({
-            "status": True,
-            "status_code": 200,
-            "message": "OTP sent to your email",
-        })
-        return Response(response_details, status=200)
-
-    except Exception as e:
-        response_details['status_code'] = 500
-        response_details['message'] = f"Internal server error: {str(e)}"
-        return Response(response_details, status=500)
+        "status_code": 403,
+        "message": "Face verification is required for login. Please use /user/verify-face-otp.",
+    }, status=403)
 
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
+@throttle_classes([OtpRateThrottle])
 def verify_credentials(request):
     email = (request.data.get('email') or '').strip().lower()
     password = request.data.get('password')
@@ -296,28 +334,24 @@ def verify_credentials(request):
     user = User.objects.filter(email__iexact=email).first()
     if not user:
         return Response({"status": False, "status_code": 400, "message": "User does not exist"})
+    if not user.is_active:
+        return Response({"status": False, "status_code": 403, "message": "Account is disabled"})
     if not user.check_password(password):
         return Response({"status": False, "status_code": 400, "message": "Incorrect password"})
 
     has_face = bool(user.face_descriptor)
-    registered_descriptor = None
-    if user.face_descriptor:
-        try:
-            registered_descriptor = json.loads(user.face_descriptor)
-        except Exception:
-            registered_descriptor = None
 
     return Response({
         "status": True,
         "status_code": 200,
         "message": "Credentials verified successfully.",
         "has_face": has_face,
-        "registered_descriptor": registered_descriptor,
     })
 
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
+@throttle_classes([OtpRateThrottle])
 def verify_face_and_send_otp(request):
     email = (request.data.get('email') or '').strip().lower()
     password = request.data.get('password')
@@ -329,12 +363,18 @@ def verify_face_and_send_otp(request):
     user = User.objects.filter(email__iexact=email).first()
     if not user:
         return Response({"status": False, "status_code": 400, "message": "User does not exist"})
+    if not user.is_active:
+        return Response({"status": False, "status_code": 403, "message": "Account is disabled"})
     if not user.check_password(password):
         return Response({"status": False, "status_code": 400, "message": "Incorrect password"})
 
     # ── New user with no registered face ────────────────────────────────────
     if not user.face_descriptor:
-        liveness_confirmed = request.data.get('liveness_confirmed', False)
+        liveness_raw = request.data.get('liveness_confirmed', False)
+        liveness_confirmed = (
+            liveness_raw is True
+            or (isinstance(liveness_raw, str) and liveness_raw.strip().lower() == 'true')
+        )
         if not liveness_confirmed:
             return Response({
                 "status": False,
@@ -355,8 +395,8 @@ def verify_face_and_send_otp(request):
         user.face_descriptor = json.dumps(input_descriptor)
         user.save()
 
-        CurrentWork.objects.filter(email=email).delete()
-        otp = ''.join(random.choices('0123456789', k=4))
+        CurrentWork.objects.filter(email__iexact=email).delete()
+        otp = _generate_otp()
         CurrentWork.objects.create(email=email, otp=otp)
         _send_email_async(
             'Your Walfo OTP Code',
@@ -395,8 +435,8 @@ def verify_face_and_send_otp(request):
                 user.face_image = face_image
                 user.save()
 
-            CurrentWork.objects.filter(email=email).delete()
-            otp = ''.join(random.choices('0123456789', k=4))
+            CurrentWork.objects.filter(email__iexact=email).delete()
+            otp = _generate_otp()
             CurrentWork.objects.create(email=email, otp=otp)
             _send_email_async(
                 'Your Walfo OTP Code',
@@ -419,10 +459,11 @@ def verify_face_and_send_otp(request):
             })
 
     except Exception as e:
+        print(f"[verify_face_and_send_otp Error]: {e}")
         return Response({
             "status": False,
             "status_code": 500,
-            "message": f"Error during face verification: {str(e)}",
+            "message": "Error during face verification.",
         })
 
 
@@ -453,7 +494,7 @@ def _send_mismatch_alert(user, email, request):
         <h2 style="color:#c53030;margin-top:0;">
           &#9888;&#65039; Unauthorized Login Attempt Detected
         </h2>
-        <p style="color:#2d3748;">Hi <strong>{user.name}</strong>,</p>
+        <p style="color:#2d3748;">Hi <strong>{escape(user.name or '')}</strong>,</p>
         <p style="color:#4a5568;">
           We detected an unauthorized attempt to access your <strong>Walfo</strong> account.
           Someone used your email address to try to log in, but their face
@@ -467,7 +508,7 @@ def _send_mismatch_alert(user, email, request):
           </tr>
           <tr>
             <td style="color:#742a2a;font-weight:bold;padding:4px 8px;">&#128231; Email Used:</td>
-            <td style="color:#742a2a;padding:4px 8px;">{email}</td>
+            <td style="color:#742a2a;padding:4px 8px;">{escape(email)}</td>
           </tr>
         </table>
         {face_img_html}
@@ -509,17 +550,17 @@ def _send_mismatch_alert(user, email, request):
         )
         msg.attach_alternative(html_message, 'text/html')
         if intruder_img_bytes:
-            mime_img = MIMEImage(intruder_img_bytes, 'jpeg')
-            mime_img.add_header('Content-ID', '<intruder_face_mismatch>')
-            mime_img.add_header('Content-Disposition', 'inline', filename='intruder_face.jpg')
-            msg.attach(mime_img)
-        msg.send(fail_silently=False)
+            _attach_inline_jpeg(
+                msg, intruder_img_bytes, 'intruder_face_mismatch', 'intruder_face.jpg'
+            )
+        msg.send()
     except Exception as e:
         print(f"[Walfo Security Alert Error] Mismatch email error: {e}")
 
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
+@throttle_classes([OtpRateThrottle])
 def loginverifyOtp(request):
     response_details = {
         "status": False,
@@ -541,39 +582,42 @@ def loginverifyOtp(request):
             response_details['message'] = 'OTP not found for this email'
             return Response(response_details)
 
-        # ── Expiry check ────────────────────────────────────────────────────
-        if _is_otp_expired(otp_entry):
-            otp_entry.delete()
-            response_details['message'] = f'OTP has expired. Please log in again to get a new one.'
+        is_valid, otp_error = _verify_otp_entry(otp_entry, otp)
+        if not is_valid:
+            response_details['message'] = otp_error
             return Response(response_details)
 
-        if str(otp_entry.otp) == str(otp):
-            otp_entry.delete()
-            user = User.objects.filter(email__iexact=email).first()
-            if not user:
-                response_details['message'] = 'User not found for this email'
-                return Response(response_details)
+        otp_entry.delete()
+        user = User.objects.filter(email__iexact=email).first()
+        if not user:
+            response_details['message'] = 'User not found for this email'
+            return Response(response_details)
+        if not user.is_active:
+            response_details['status_code'] = 403
+            response_details['message'] = 'Account is disabled'
+            return Response(response_details)
 
-            token, _ = Token.objects.get_or_create(user=user)
-            response_details.update({
-                "status": True,
-                "status_code": 200,
-                "message": "OTP verified",
-                "token": token.key,
-                "user_id": user.user_id,
-                "name": user.name or "",
-            })
-        else:
-            response_details['message'] = 'Invalid OTP'
+        token, _ = Token.objects.get_or_create(user=user)
+        response_details.update({
+            "status": True,
+            "status_code": 200,
+            "message": "OTP verified",
+            "token": token.key,
+            "user_id": user.user_id,
+            "name": user.name or "",
+        })
 
     except Exception as e:
-        response_details['message'] = f'An error occurred: {str(e)}'
+        print(f"[loginverifyOtp Error]: {e}")
+        response_details['status_code'] = 500
+        response_details['message'] = 'Internal server error'
 
     return Response(response_details)
 
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
+@throttle_classes([OtpRateThrottle])
 def forgot_password(request):
     """Step 1 – verify account exists, then send 4-digit OTP."""
     email = (request.data.get('email') or '').strip().lower()
@@ -583,9 +627,11 @@ def forgot_password(request):
     user = User.objects.filter(email__iexact=email).first()
     if not user:
         return Response({'status': False, 'status_code': 404, 'message': 'No account found with this email'})
+    if not user.is_active:
+        return Response({'status': False, 'status_code': 403, 'message': 'Account is disabled'})
 
     CurrentWork.objects.filter(email__iexact=email).delete()
-    otp = ''.join(random.choices('0123456789', k=4))
+    otp = _generate_otp()
     CurrentWork.objects.create(email=email, otp=otp)
     _send_email_async(
         'Walfo - Password Reset OTP',
@@ -606,8 +652,9 @@ def forgot_password(request):
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
+@throttle_classes([OtpRateThrottle])
 def reset_password(request):
-    """Step 2 – verify OTP, set new hashed password, send confirmation email."""
+    """Step 2 – verify OTP, set new hashed password, revoke old tokens, send confirmation email."""
     email = (request.data.get('email') or '').strip().lower()
     otp = (request.data.get('otp') or '').strip()
     new_password = request.data.get('new_password')
@@ -621,21 +668,24 @@ def reset_password(request):
         return Response({'status': False, 'status_code': 400,
                          'message': 'OTP not found. Please request a new one.'})
 
-    # ── Expiry check ────────────────────────────────────────────────────────
-    if _is_otp_expired(otp_entry):
-        otp_entry.delete()
-        return Response({'status': False, 'status_code': 400,
-                         'message': 'OTP has expired. Please request a new one.'})
-
-    if str(otp_entry.otp) != str(otp):
-        return Response({'status': False, 'status_code': 400, 'message': 'Invalid OTP'})
+    is_valid, otp_error = _verify_otp_entry(otp_entry, otp)
+    if not is_valid:
+        return Response({'status': False, 'status_code': 400, 'message': otp_error})
 
     user = User.objects.filter(email__iexact=email).first()
     if not user:
         return Response({'status': False, 'status_code': 404, 'message': 'User not found'})
+    if not user.is_active:
+        return Response({'status': False, 'status_code': 403, 'message': 'Account is disabled'})
+
+    try:
+        validate_password(new_password, user=user)
+    except ValidationError as val_err:
+        return Response({'status': False, 'status_code': 400, 'message': ' '.join(val_err.messages)})
 
     user.set_password(new_password)
     user.save()
+    Token.objects.filter(user=user).delete()
     otp_entry.delete()
 
     try:
@@ -648,7 +698,6 @@ def reset_password(request):
             'Best regards,\nThe Walfo Team',
             settings.DEFAULT_FROM_EMAIL,
             [email],
-            fail_silently=True,
         )
     except Exception:
         pass  # email failure must not block the password-reset success response
@@ -671,15 +720,35 @@ def saveDocument(request):
         "data": [],
     }
 
+    uploaded_file = request.FILES.get('document')
+    if not uploaded_file:
+        response_details['message'] = 'Document file is required'
+        return Response(response_details)
+
+    if uploaded_file.size > MAX_DOCUMENT_SIZE_BYTES:
+        response_details['message'] = 'File size exceeds 10 MB limit'
+        return Response(response_details)
+
+    ext = os.path.splitext(uploaded_file.name or '')[1].lower()
+    if ext not in ALLOWED_DOCUMENT_EXTENSIONS:
+        response_details['message'] = 'Unsupported file type. Allowed: PDF, JPG, JPEG, PNG, WEBP.'
+        return Response(response_details)
+
     serializer = DocumentSerializer(data=request.data)
     if serializer.is_valid():
-        serializer.save(user=request.user)
-        response_details.update({
-            'status': True,
-            'status_code': 200,
-            'message': 'Document uploaded successfully',
-            'data': serializer.data,
-        })
+        try:
+            serializer.save(user=request.user)
+            response_details.update({
+                'status': True,
+                'status_code': 200,
+                'message': 'Document uploaded successfully',
+                'data': serializer.data,
+            })
+        except Exception as e:
+            print(f"[saveDocument Error]: {e}")
+            response_details['status_code'] = 500
+            response_details['message'] = 'Failed to upload document'
+            return Response(response_details, status=500)
     else:
         response_details['message'] = serializer.errors
 
@@ -742,7 +811,8 @@ def deleteDocument(request, d_id):
             "message": "Document not found or you do not have permission to delete it",
         })
     except Exception as e:
-        return Response({"status": False, "status_code": 500, "message": str(e)})
+        print(f"[deleteDocument Error]: {e}")
+        return Response({"status": False, "status_code": 500, "message": "Internal server error"}, status=500)
 
 
 # ===========================================================================
@@ -816,6 +886,7 @@ def update_face(request):
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
+@throttle_classes([OtpRateThrottle])
 def report_spoof(request):
     """
     Called by the frontend when liveness or face-mismatch detection fails.
@@ -857,7 +928,7 @@ def report_spoof(request):
         <h2 style="color:#c53030;margin-top:0;font-size:22px;">
           &#128680; Alert: Someone is Attempting to Misuse Your Account!
         </h2>
-        <p style="color:#2d3748;">Hi <strong>{user.name}</strong>,</p>
+        <p style="color:#2d3748;">Hi <strong>{escape(user.name or '')}</strong>,</p>
         <p style="color:#4a5568;line-height:1.7;">
           We detected an <strong>unauthorized login attempt</strong> on your
           <strong>Walfo</strong> account. Someone entered your email address, but their face
@@ -872,11 +943,11 @@ def report_spoof(request):
           </tr>
           <tr>
             <td style="color:#742a2a;font-weight:bold;padding:6px 10px;">&#128231; Account Email:</td>
-            <td style="color:#742a2a;padding:6px 10px;">{email}</td>
+            <td style="color:#742a2a;padding:6px 10px;">{escape(email)}</td>
           </tr>
           <tr>
             <td style="color:#742a2a;font-weight:bold;padding:6px 10px;">&#128273; Reason:</td>
-            <td style="color:#742a2a;padding:6px 10px;">{attempt_type}</td>
+            <td style="color:#742a2a;padding:6px 10px;">{escape(attempt_type)}</td>
           </tr>
         </table>
         {intruder_img_html}
@@ -915,15 +986,14 @@ def report_spoof(request):
         )
         msg.attach_alternative(html_message, 'text/html')
         if spoof_img_bytes:
-            mime_img = MIMEImage(spoof_img_bytes, 'jpeg')
-            mime_img.add_header('Content-ID', '<spoof_face_capture>')
-            mime_img.add_header('Content-Disposition', 'inline', filename='spoof_capture.jpg')
-            msg.attach(mime_img)
-        msg.send(fail_silently=False)
+            _attach_inline_jpeg(
+                msg, spoof_img_bytes, 'spoof_face_capture', 'spoof_capture.jpg'
+            )
+        msg.send()
         print(f"[Walfo Security Alert SUCCESS] Alert email sent to: {email}")
         return Response({'status': True, 'status_code': 200,
                          'message': 'Security alert sent to account owner'})
     except Exception as e:
         print(f"[Walfo Security Alert ERROR] Failed to send email to {email}: {str(e)}")
         return Response({'status': False, 'status_code': 500,
-                         'message': f'Email send error: {str(e)}'})
+                         'message': 'Failed to send security alert'})
