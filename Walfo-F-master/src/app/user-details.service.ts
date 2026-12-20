@@ -11,7 +11,9 @@ export class UserDetailsService {
   constructor(private http: HttpClient) {}
 
   setToken(token: any) {
-    localStorage.setItem('studentToken', token);
+    if (typeof token === 'string' && token.trim() && token !== 'null' && token !== 'undefined') {
+      localStorage.setItem('studentToken', token.trim());
+    }
   }
 
   getToken() {

@@ -6,6 +6,14 @@ import { ToasterComponent } from '../toaster/toaster.component';
 
 declare var faceapi: any;
 
+// Eye landmark indices (68-point model)
+const LEFT_EYE = [36, 37, 38, 39, 40, 41];
+const RIGHT_EYE = [42, 43, 44, 45, 46, 47];
+const NOSE_TIP = 30;
+const FRONTAL_NOSE_RATIO_LIMIT = 0.14;
+const PENDING_FACE_DESCRIPTOR_KEY = 'walfo_pending_face_descriptor';
+const PENDING_FACE_IMAGE_KEY = 'walfo_pending_face_image';
+
 @Component({
   selector: 'app-signup-page',
   standalone: false,
@@ -29,12 +37,17 @@ export class SignupPageComponent implements OnInit, OnDestroy {
   isCameraActive = false;
   faceDescriptor: number[] | null = null;
   faceImageBase64: string | null = null;
+  bestFrontalDescriptor: number[] | null = null;
+  bestFrontalImage: string | null = null;
+  bestFrontalNoseScore = Infinity;
+  frontalCaptured = false;
 
   @ViewChild('webcamVideo') webcamVideo!: ElementRef<HTMLVideoElement>;
   @ViewChild('webcamCanvas') webcamCanvas!: ElementRef<HTMLCanvasElement>;
   private stream: MediaStream | null = null;
   private faceDetectionInterval: any;
   private playHandler: (() => void) | null = null;
+  private metadataHandler: (() => void) | null = null;
   private isDestroyed = false;
   private modelsLoadPromise: Promise<void> | null = null;
   private welcomeTimeout1: any;
@@ -57,8 +70,75 @@ export class SignupPageComponent implements OnInit, OnDestroy {
   }
 
   async ngOnInit() {
+    this.restorePendingFaceSession();
     // Automatically load face detection models and start camera on page open
     await this.loadModels();
+  }
+
+  private isValidToken(token: any): boolean {
+    return typeof token === 'string' && Boolean(token.trim()) && token !== 'null' && token !== 'undefined';
+  }
+
+  private savePendingFaceSession(descriptor: number[] | null, image: string | null) {
+    try {
+      if (descriptor && descriptor.length > 0) {
+        sessionStorage.setItem(PENDING_FACE_DESCRIPTOR_KEY, JSON.stringify(descriptor));
+      }
+      if (image) {
+        sessionStorage.setItem(PENDING_FACE_IMAGE_KEY, image);
+      }
+    } catch (err) {
+      console.warn('Could not save pending face data to sessionStorage:', err);
+    }
+  }
+
+  private restorePendingFaceSession() {
+    try {
+      if (!this.faceDescriptor) {
+        const rawDescriptor = sessionStorage.getItem(PENDING_FACE_DESCRIPTOR_KEY);
+        if (rawDescriptor) {
+          const parsed = JSON.parse(rawDescriptor);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            this.faceDescriptor = parsed;
+            this.bestFrontalDescriptor = parsed;
+            this.frontalCaptured = true;
+          }
+        }
+      }
+      if (!this.faceImageBase64) {
+        const rawImage = sessionStorage.getItem(PENDING_FACE_IMAGE_KEY);
+        if (rawImage) {
+          this.faceImageBase64 = rawImage;
+          this.bestFrontalImage = rawImage;
+        }
+      }
+    } catch (err) {
+      console.warn('Could not restore pending face data from sessionStorage:', err);
+    }
+  }
+
+  clearPendingFaceSession() {
+    try {
+      sessionStorage.removeItem(PENDING_FACE_DESCRIPTOR_KEY);
+      sessionStorage.removeItem(PENDING_FACE_IMAGE_KEY);
+    } catch (err) {
+      console.warn('Could not clear pending face data from sessionStorage:', err);
+    }
+  }
+
+  private getFrontalNoseScore(landmarks: any): number | null {
+    const positions = landmarks?.positions;
+    if (!positions) return null;
+    const leftEyePts = LEFT_EYE.map(i => positions[i]);
+    const rightEyePts = RIGHT_EYE.map(i => positions[i]);
+    const leftEyeCenterX = leftEyePts.reduce((s, p) => s + p.x, 0) / leftEyePts.length;
+    const leftEyeCenterY = leftEyePts.reduce((s, p) => s + p.y, 0) / leftEyePts.length;
+    const rightEyeCenterX = rightEyePts.reduce((s, p) => s + p.x, 0) / rightEyePts.length;
+    const rightEyeCenterY = rightEyePts.reduce((s, p) => s + p.y, 0) / rightEyePts.length;
+    const eyeMidX = (leftEyeCenterX + rightEyeCenterX) / 2;
+    const eyeDist = Math.sqrt((leftEyeCenterX - rightEyeCenterX) ** 2 + (leftEyeCenterY - rightEyeCenterY) ** 2);
+    if (!eyeDist) return null;
+    return Math.abs((positions[NOSE_TIP].x - eyeMidX) / eyeDist);
   }
 
   ngOnDestroy() {
@@ -74,6 +154,9 @@ export class SignupPageComponent implements OnInit, OnDestroy {
 
     if (!this.modelsLoadPromise) {
       this.modelsLoadPromise = (async () => {
+        if (typeof faceapi === 'undefined' || !faceapi?.nets) {
+          throw new Error('Face detection library not loaded.');
+        }
         // Use vladmandic CDN — must match the @vladmandic/face-api library in index.html
         const modelUrl = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model';
         if (!faceapi.nets.ssdMobilenetv1.isLoaded) {
@@ -113,7 +196,7 @@ export class SignupPageComponent implements OnInit, OnDestroy {
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: 320, height: 240, facingMode: 'user' },
+        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false
       });
 
@@ -156,12 +239,20 @@ export class SignupPageComponent implements OnInit, OnDestroy {
         this.webcamVideo.nativeElement.removeEventListener('play', this.playHandler);
         this.playHandler = null;
       }
+      if (this.metadataHandler) {
+        this.webcamVideo.nativeElement.removeEventListener('loadedmetadata', this.metadataHandler);
+        this.metadataHandler = null;
+      }
       this.webcamVideo.nativeElement.srcObject = null;
     }
     this.isCameraActive = false;
     this.faceDetected = false;
     this.faceDescriptor = null;
     this.faceImageBase64 = null;
+    this.bestFrontalDescriptor = null;
+    this.bestFrontalImage = null;
+    this.bestFrontalNoseScore = Infinity;
+    this.frontalCaptured = false;
     this.faceStatusMessage = 'Camera is off.';
     if (this.faceDetectionInterval) {
       clearInterval(this.faceDetectionInterval);
@@ -193,15 +284,20 @@ export class SignupPageComponent implements OnInit, OnDestroy {
     if (this.playHandler) {
       video.removeEventListener('play', this.playHandler);
     }
+    if (this.metadataHandler) {
+      video.removeEventListener('loadedmetadata', this.metadataHandler);
+      this.metadataHandler = null;
+    }
     if (this.faceDetectionInterval) {
       clearInterval(this.faceDetectionInterval);
       this.faceDetectionInterval = null;
     }
 
-    this.playHandler = () => {
+    const startDetectionLoop = () => {
       if (this.faceDetectionInterval || this.isDestroyed || !this.isCameraActive) return;
+      if (video.videoWidth <= 0 || video.videoHeight <= 0) return;
 
-      const displaySize = { width: video.videoWidth || 320, height: video.videoHeight || 240 };
+      const displaySize = { width: video.videoWidth, height: video.videoHeight };
       if (typeof faceapi !== 'undefined') {
         faceapi.matchDimensions(canvas, displaySize);
       }
@@ -210,6 +306,7 @@ export class SignupPageComponent implements OnInit, OnDestroy {
 
       this.faceDetectionInterval = setInterval(async () => {
         if (isDetecting || !this.isCameraActive || video.paused || video.ended) return;
+        if (video.videoWidth <= 0 || video.videoHeight <= 0) return;
 
         isDetecting = true;
         try {
@@ -222,18 +319,37 @@ export class SignupPageComponent implements OnInit, OnDestroy {
 
           if (detection) {
             this.faceDetected = true;
-            this.faceStatusMessage = 'Face detected! Ready to signup.';
 
             const resizedDetections = faceapi.resizeResults(detection, displaySize);
             faceapi.draw.drawDetections(canvas, resizedDetections);
 
-            this.faceDescriptor = Array.from(detection.descriptor);
-            this.captureBase64Frame(video);
+            const noseScore = this.getFrontalNoseScore(detection.landmarks);
+            const isFrontal = noseScore !== null && noseScore < FRONTAL_NOSE_RATIO_LIMIT;
+
+            if (isFrontal) {
+              if (noseScore <= this.bestFrontalNoseScore) {
+                this.bestFrontalNoseScore = noseScore;
+                this.bestFrontalDescriptor = Array.from(detection.descriptor);
+                this.captureBase64Frame(video);
+                this.bestFrontalImage = this.faceImageBase64;
+                this.faceDescriptor = this.bestFrontalDescriptor;
+              }
+              this.frontalCaptured = true;
+              this.faceStatusMessage = 'Frontal face captured! Ready to signup.';
+            } else if (this.frontalCaptured) {
+              this.faceStatusMessage = 'Best frontal face saved! Ready to signup.';
+            } else {
+              this.faceStatusMessage = 'Please look straight at the camera for a clear capture.';
+            }
           } else {
             this.faceDetected = false;
-            this.faceDescriptor = null;
-            this.faceImageBase64 = null;
-            this.faceStatusMessage = 'Looking for face... Please align your face in camera view.';
+            if (!this.frontalCaptured) {
+              this.faceDescriptor = null;
+              this.faceImageBase64 = null;
+              this.faceStatusMessage = 'Looking for face... Please align your face in camera view.';
+            } else {
+              this.faceStatusMessage = 'Best frontal face saved! Ready to signup.';
+            }
           }
         } catch (err) {
           console.error('Face detection frame error:', err);
@@ -241,6 +357,23 @@ export class SignupPageComponent implements OnInit, OnDestroy {
           isDetecting = false;
         }
       }, 200);
+    };
+
+    this.playHandler = () => {
+      if (this.faceDetectionInterval || this.isDestroyed || !this.isCameraActive) return;
+
+      if (video.videoWidth > 0 && video.videoHeight > 0) {
+        startDetectionLoop();
+      } else {
+        if (this.metadataHandler) {
+          video.removeEventListener('loadedmetadata', this.metadataHandler);
+        }
+        this.metadataHandler = () => {
+          this.metadataHandler = null;
+          startDetectionLoop();
+        };
+        video.addEventListener('loadedmetadata', this.metadataHandler, { once: true });
+      }
     };
 
     video.addEventListener('play', this.playHandler);
@@ -269,10 +402,10 @@ export class SignupPageComponent implements OnInit, OnDestroy {
       if (!this.isCameraActive) {
         await this.loadModels();
       }
-      if (!this.faceDetected || !this.faceDescriptor) {
+      if (!this.frontalCaptured || !(this.bestFrontalDescriptor || this.faceDescriptor)) {
         this.loader = false;
         this.toaster.title = 'Error';
-        this.toaster.message = 'Please ensure your face is clearly detected in the webcam view.';
+        this.toaster.message = 'Please look straight at the camera until a clear frontal face is captured.';
         this.toaster.isRed = true;
         this.toaster.sIcon = false;
         this.toaster.showToaster();
@@ -289,12 +422,16 @@ export class SignupPageComponent implements OnInit, OnDestroy {
           this.loader = false;
           const res = response;
           if (res.status) {
-            // Preserve faceDescriptor/faceImageBase64 for verifyOtp(); only stop camera stream & loop
-            const savedDescriptor = this.faceDescriptor;
-            const savedImage = this.faceImageBase64;
+            // Preserve best frontal face descriptor/image across OTP step (including mobile app switching)
+            const savedDescriptor = this.bestFrontalDescriptor || this.faceDescriptor;
+            const savedImage = this.bestFrontalImage || this.faceImageBase64;
+            this.savePendingFaceSession(savedDescriptor, savedImage);
             this.stopCamera();
             this.faceDescriptor = savedDescriptor;
             this.faceImageBase64 = savedImage;
+            this.bestFrontalDescriptor = savedDescriptor;
+            this.bestFrontalImage = savedImage;
+            this.frontalCaptured = Boolean(savedDescriptor);
 
             this.toaster.title = 'Success';
             this.toaster.message = res.message;
@@ -329,28 +466,40 @@ export class SignupPageComponent implements OnInit, OnDestroy {
     if (!this.otpForm.valid || this.verifyingOtp) return;  // prevent incomplete or double submission
     this.verifyingOtp = true;
     const otp = this.otpForm.value.otp1 + this.otpForm.value.otp2 + this.otpForm.value.otp3 + this.otpForm.value.otp4;
+    this.restorePendingFaceSession();
+    const descriptorToSend = this.bestFrontalDescriptor || this.faceDescriptor;
+    const imageToSend = this.bestFrontalImage || this.faceImageBase64;
     const data = {
       name: (this.signupForm.value.name || '').trim(),
       email: (this.signupForm.value.email || '').trim().toLowerCase(),
       password: this.signupForm.value.password,
       otp: otp,
-      face_descriptor: this.faceDescriptor,
-      face_image: this.faceImageBase64
+      face_descriptor: descriptorToSend,
+      face_image: imageToSend
     };
     this.web.verifyOtp(data).subscribe({
       next: (response: any) => {
         this.verifyingOtp = false;
         const res = response;
         if (res.status) {
+          if (!this.isValidToken(res.token)) {
+            this.toaster.title = 'Error';
+            this.toaster.message = 'Account created, but no valid session token was returned. Please log in.';
+            this.toaster.isRed = true;
+            this.toaster.sIcon = false;
+            this.toaster.showToaster();
+            return;
+          }
+          this.clearPendingFaceSession();
           this.stopCamera();
           this.toaster.title = 'Success';
           this.toaster.message = res.message;
           this.toaster.isRed = false;
           this.toaster.sIcon = true;
           this.toaster.showToaster();
-          localStorage.setItem('studentToken', res.token);
-          localStorage.setItem('nickname', this.signupForm.value.name);
-          localStorage.setItem('user_id', res.user_id);
+          localStorage.setItem('studentToken', res.token.trim());
+          localStorage.setItem('nickname', res.name || this.signupForm.value.name);
+          if (res.user_id) localStorage.setItem('user_id', String(res.user_id));
           this.welcomeTimeout1 = setTimeout(() => {
             this.welcome = true;
           }, 1000);
@@ -383,20 +532,62 @@ export class SignupPageComponent implements OnInit, OnDestroy {
   @ViewChild('otp4', { static: false }) otp4!: ElementRef<HTMLInputElement>;
 
   onInput(event: any, current: HTMLInputElement, next?: HTMLInputElement) {
-    const inputValue = current.value;
+    const inputValue = current.value || '';
     const numericValue = inputValue.replace(/[^0-9]/g, '');
+    const controlName = this.getControlName(current);
+
+    if (numericValue.length > 1) {
+      this.fillOtpDigits(numericValue);
+      return;
+    }
 
     current.value = numericValue;
+    if (controlName) {
+      this.otpForm.get(controlName)?.setValue(numericValue, { emitEvent: false });
+    }
 
     if (numericValue && next) {
       next.focus();
     }
 
-    if (event.inputType === 'deleteContentBackward') {
+    if (event?.inputType === 'deleteContentBackward') {
       const previous = this.getPreviousInput(current);
       if (previous) {
         previous.focus();
       }
+    }
+  }
+
+  onOtpPaste(event: ClipboardEvent) {
+    const pasted = (event.clipboardData?.getData('text') || '').replace(/[^0-9]/g, '');
+    if (pasted.length > 0) {
+      event.preventDefault();
+      this.fillOtpDigits(pasted);
+    }
+  }
+
+  private fillOtpDigits(digits: string) {
+    const clean = digits.replace(/[^0-9]/g, '').slice(0, 4);
+    const inputs = [this.otp1?.nativeElement, this.otp2?.nativeElement, this.otp3?.nativeElement, this.otp4?.nativeElement];
+    const controls = ['otp1', 'otp2', 'otp3', 'otp4'];
+    let lastFilledIndex = 0;
+    for (let i = 0; i < 4; i++) {
+      const digit = clean[i] || '';
+      if (inputs[i]) inputs[i].value = digit;
+      this.otpForm.get(controls[i])?.setValue(digit, { emitEvent: false });
+      if (digit) lastFilledIndex = i;
+    }
+    this.otpForm.updateValueAndValidity();
+    inputs[lastFilledIndex]?.focus();
+  }
+
+  private getControlName(current: HTMLInputElement): string | null {
+    switch (current) {
+      case this.otp1?.nativeElement: return 'otp1';
+      case this.otp2?.nativeElement: return 'otp2';
+      case this.otp3?.nativeElement: return 'otp3';
+      case this.otp4?.nativeElement: return 'otp4';
+      default: return null;
     }
   }
 

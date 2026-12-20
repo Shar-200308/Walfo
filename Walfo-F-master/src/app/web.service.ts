@@ -41,7 +41,7 @@ export class WebService {
     let token = localStorage.getItem('studentToken');
     const headers = new HttpHeaders({
       'Content-Type': 'application/json',
-      'Authorization': `token ${token}`
+      'Authorization': `Token ${token}`
     });
     return this.http.get(
       `${this.serverIp}user/get-documents?page=${page}&page_size=${pageSize}`,
@@ -52,7 +52,7 @@ export class WebService {
   uploadDocument(data: any) {
     let token = localStorage.getItem('studentToken');
     let headers = new HttpHeaders({
-        'Authorization': `token ${token}`
+        'Authorization': `Token ${token}`
     }
     )
     return this.http.post(this.serverIp + 'user/upload-document',data, { headers })
@@ -61,7 +61,7 @@ export class WebService {
   deleteDocument(data: any) {
     let token = localStorage.getItem('studentToken');
     let headers = new HttpHeaders({
-      'Authorization': `token ${token}`
+      'Authorization': `Token ${token}`
     })
     return this.http.delete(this.serverIp + 'user/delete-document/' + encodeURIComponent(String(data)), { headers })
   }
@@ -69,7 +69,7 @@ export class WebService {
   validateToken() {
     let token = localStorage.getItem('studentToken');
     const headers = new HttpHeaders({
-      'Authorization': `token ${token}`
+      'Authorization': `Token ${token}`
     });
     return this.http.get(this.serverIp + 'user/validate-token', { headers });
   }
@@ -86,7 +86,7 @@ export class WebService {
     let token = localStorage.getItem('studentToken');
     const headers = new HttpHeaders({
       'Content-Type': 'application/json',
-      'Authorization': `token ${token}`
+      'Authorization': `Token ${token}`
     });
     return this.http.post(this.serverIp + 'user/update-face', data, { headers });
   }

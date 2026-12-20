@@ -10,7 +10,7 @@ Key fixes applied
 -----------------
 * OTP expiry enforced (OTP_EXPIRY_MINUTES env var, default 10 min)
 * All sender addresses use settings.DEFAULT_FROM_EMAIL (no hardcoding)
-* Face-match threshold unified at FACE_MATCH_THRESHOLD = 0.58 (matches frontend)
+* Face-match threshold configurable via FACE_MATCH_THRESHOLD env var (default 0.60)
 * Face descriptor validated with _validate_descriptor() before use
 * getUserDocuments supports ?page=N&page_size=N pagination
 * Removed unused imports: render, cache, get_user_model
@@ -114,9 +114,17 @@ def _euclidean_distance(a: list, b: list) -> float:
     return sum((float(x) - float(y)) ** 2 for x, y in zip(a, b)) ** 0.5
 
 
-def _validate_descriptor(descriptor) -> bool:
-    """Return True only if descriptor is a list of exactly 128 finite numeric values (excluding bool)."""
-    return (
+def _parse_descriptor(descriptor) -> list | None:
+    """
+    Parse a face descriptor from a Python list or JSON-stringified list.
+    Returns a validated 128-element list of finite numeric values (excluding bool), or None.
+    """
+    if isinstance(descriptor, str):
+        try:
+            descriptor = json.loads(descriptor)
+        except (ValueError, TypeError):
+            return None
+    if not (
         isinstance(descriptor, list)
         and len(descriptor) == 128
         and all(
@@ -125,7 +133,14 @@ def _validate_descriptor(descriptor) -> bool:
             and math.isfinite(v)
             for v in descriptor
         )
-    )
+    ):
+        return None
+    return descriptor
+
+
+def _validate_descriptor(descriptor) -> bool:
+    """Return True only if descriptor is (or JSON-decodes to) a list of 128 finite numeric values (excluding bool)."""
+    return _parse_descriptor(descriptor) is not None
 
 
 def generate_next_user_id():
@@ -270,7 +285,8 @@ def verifyOtp(request):
         response_details['message'] = 'Email, name, password, and OTP are required'
         return Response(response_details)
 
-    if face_descriptor is not None and not _validate_descriptor(face_descriptor):
+    parsed_descriptor = _parse_descriptor(face_descriptor) if face_descriptor is not None else None
+    if face_descriptor is not None and parsed_descriptor is None:
         response_details['message'] = 'Invalid face descriptor. Must be a 128-element numeric array.'
         return Response(response_details)
 
@@ -295,7 +311,7 @@ def verifyOtp(request):
         if User.objects.filter(email__iexact=email).exists():
             response_details['message'] = 'User already exists'
         else:
-            descriptor_str = json.dumps(face_descriptor) if face_descriptor is not None else None
+            descriptor_str = json.dumps(parsed_descriptor) if parsed_descriptor is not None else None
 
             user = User.objects.create_user(
                 email=email,
@@ -327,6 +343,8 @@ def verifyOtp(request):
                 "message": "OTP verified and account created",
                 "token": token.key,
                 "user_id": user.user_id,
+                "name": user.name or "",
+                "email": user.email,
             })
 
     except Exception as e:
@@ -413,18 +431,13 @@ def verify_face_and_send_otp(request):
                 "message": "Liveness verification is required before registering your face.",
             })
         # Validate the descriptor is a proper 128-element numeric array
-        if not _validate_descriptor(input_descriptor):
+        input_descriptor_list = _parse_descriptor(input_descriptor)
+        if input_descriptor_list is None:
             return Response({
                 "status": False,
                 "status_code": 400,
                 "message": "A valid 128-element face descriptor is required for face registration.",
             })
-
-        face_image = request.data.get('face_image')
-        if face_image:
-            user.face_image = face_image
-        user.face_descriptor = json.dumps(input_descriptor)
-        user.save()
 
         sent = _issue_and_send_otp(
             email,
@@ -438,8 +451,14 @@ def verify_face_and_send_otp(request):
             return Response({
                 "status": False,
                 "status_code": 503,
-                "message": "Face registered, but unable to deliver OTP email right now. Please try logging in again later.",
+                "message": "Unable to deliver OTP email right now. Face was not saved. Please try logging in again later.",
             }, status=503)
+
+        face_image = request.data.get('face_image')
+        if face_image:
+            user.face_image = face_image
+        user.face_descriptor = json.dumps(input_descriptor_list)
+        user.save(update_fields=['face_descriptor', 'face_image'])
 
         return Response({
             "status": True,
@@ -448,7 +467,8 @@ def verify_face_and_send_otp(request):
         })
 
     # ── Returning user — validate input descriptor first ────────────────────
-    if not _validate_descriptor(input_descriptor):
+    input_descriptor_list = _parse_descriptor(input_descriptor)
+    if input_descriptor_list is None:
         return Response({
             "status": False,
             "status_code": 400,
@@ -456,21 +476,21 @@ def verify_face_and_send_otp(request):
         })
 
     try:
-        registered_descriptor = json.loads(user.face_descriptor)
-        if not _validate_descriptor(registered_descriptor):
+        registered_descriptor = _parse_descriptor(user.face_descriptor)
+        if registered_descriptor is None:
             return Response({
                 "status": False,
                 "status_code": 400,
                 "message": "Stored face descriptor is invalid. Please update your face via the dashboard.",
             })
 
-        distance = _euclidean_distance(registered_descriptor, input_descriptor)
+        distance = _euclidean_distance(registered_descriptor, input_descriptor_list)
 
         if distance < FACE_MATCH_THRESHOLD:
             face_image = request.data.get('face_image')
-            if face_image:
+            if face_image and not user.face_image:
                 user.face_image = face_image
-                user.save()
+                user.save(update_fields=['face_image'])
 
             sent = _issue_and_send_otp(
                 email,
@@ -648,6 +668,7 @@ def loginverifyOtp(request):
             "token": token.key,
             "user_id": user.user_id,
             "name": user.name or "",
+            "email": user.email,
         })
 
     except Exception as e:
@@ -911,8 +932,8 @@ def update_face(request):
             'message': 'face_descriptor and face_image are required',
         })
 
-    descriptor_list = face_descriptor if isinstance(face_descriptor, list) else []
-    if not _validate_descriptor(descriptor_list):
+    descriptor_list = _parse_descriptor(face_descriptor)
+    if descriptor_list is None:
         return Response({
             'status': False,
             'status_code': 400,
@@ -940,7 +961,7 @@ def report_spoof(request):
     Called by the frontend when liveness or face-mismatch detection fails.
     Sends an alert email with the intruder's captured photo to the account owner.
     """
-    email = request.data.get('email', '').strip()
+    email = (request.data.get('email') or '').strip().lower()
     captured_image = request.data.get('captured_image', '')
     attempt_type = request.data.get('attempt_type', 'photo/video spoof')
 

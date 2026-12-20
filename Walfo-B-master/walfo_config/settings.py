@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 
 import os
 from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
 
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
@@ -130,13 +131,38 @@ WSGI_APPLICATION = 'walfo_config.wsgi.application'
 
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
+# Set DATABASE_URL (postgres:// or postgresql://) in production for persistence;
+# falls back to local SQLite when DATABASE_URL is unset.
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+DATABASE_URL = os.environ.get('DATABASE_URL', '').strip()
+if DATABASE_URL and DATABASE_URL.startswith(('postgres://', 'postgresql://')):
+    _parsed_db = urlparse(DATABASE_URL)
+    _query_params = parse_qs(_parsed_db.query)
+    _db_options = {}
+    _sslmode = _query_params.get('sslmode', [None])[0]
+    if _sslmode:
+        _db_options['sslmode'] = _sslmode
+    elif not DEBUG:
+        _db_options['sslmode'] = 'require'
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': unquote(_parsed_db.path.lstrip('/')),
+            'USER': unquote(_parsed_db.username or ''),
+            'PASSWORD': unquote(_parsed_db.password or ''),
+            'HOST': _parsed_db.hostname or '',
+            'PORT': str(_parsed_db.port or 5432),
+            'CONN_MAX_AGE': 600,
+            **({'OPTIONS': _db_options} if _db_options else {}),
+        }
     }
-}
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+        }
+    }
 
 
 

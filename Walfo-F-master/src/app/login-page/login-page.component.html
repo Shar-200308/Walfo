@@ -242,10 +242,10 @@
 
         <form [formGroup]="otpForm" (ngSubmit)="verifyOtp()">
           <div class="otp-group">
-            <input type="text" inputmode="numeric" autocomplete="one-time-code" aria-label="OTP digit 1" class="input-otp" maxlength="1" [formControl]="otpForm.get('otp1')" (input)="onInput($event, otp1, otp2)" (keydown)="onKeyDown($event, otp1)" #otp1 />
-            <input type="text" inputmode="numeric" aria-label="OTP digit 2" class="input-otp" maxlength="1" [formControl]="otpForm.get('otp2')" (input)="onInput($event, otp2, otp3)" (keydown)="onKeyDown($event, otp2, otp1)" #otp2 />
-            <input type="text" inputmode="numeric" aria-label="OTP digit 3" class="input-otp" maxlength="1" [formControl]="otpForm.get('otp3')" (input)="onInput($event, otp3, otp4)" (keydown)="onKeyDown($event, otp3, otp2)" #otp3 />
-            <input type="text" inputmode="numeric" aria-label="OTP digit 4" class="input-otp" maxlength="1" [formControl]="otpForm.get('otp4')" (input)="onInput($event, otp4)" (keydown)="onKeyDown($event, otp4, otp3)" #otp4 />
+            <input type="text" inputmode="numeric" autocomplete="one-time-code" aria-label="OTP digit 1" class="input-otp" maxlength="4" [formControl]="otpForm.get('otp1')" (input)="onInput($event, otp1, otp2)" (paste)="onOtpPaste($event)" (keydown)="onKeyDown($event, otp1)" #otp1 />
+            <input type="text" inputmode="numeric" aria-label="OTP digit 2" class="input-otp" maxlength="1" [formControl]="otpForm.get('otp2')" (input)="onInput($event, otp2, otp3)" (paste)="onOtpPaste($event)" (keydown)="onKeyDown($event, otp2, otp1)" #otp2 />
+            <input type="text" inputmode="numeric" aria-label="OTP digit 3" class="input-otp" maxlength="1" [formControl]="otpForm.get('otp3')" (input)="onInput($event, otp3, otp4)" (paste)="onOtpPaste($event)" (keydown)="onKeyDown($event, otp3, otp2)" #otp3 />
+            <input type="text" inputmode="numeric" aria-label="OTP digit 4" class="input-otp" maxlength="1" [formControl]="otpForm.get('otp4')" (input)="onInput($event, otp4)" (paste)="onOtpPaste($event)" (keydown)="onKeyDown($event, otp4, otp3)" #otp4 />
           </div>
 
           <button type="submit" class="vault-btn-primary btn-full" [disabled]="!otpForm.valid || verifyingOtp">

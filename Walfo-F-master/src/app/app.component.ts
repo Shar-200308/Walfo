@@ -14,7 +14,7 @@ export class AppComponent implements OnInit {
   showHeader = true;
   showNavbar = false;
 
-  constructor(private router: Router) {
+  constructor(private router: Router, private userDetails: UserDetailsService) {
 
   }
 
@@ -27,7 +27,7 @@ export class AppComponent implements OnInit {
         const isLoginPage = currentUrl === '/login';
         const isSignupPage = currentUrl === '/signup';
         const isHomePage = currentUrl === '/' || currentUrl === '';
-        const isLoggedIn = !!localStorage.getItem('studentToken');
+        const isLoggedIn = this.userDetails.isLoggedIn();
 
         this.showHeader = isLoginPage || isHomePage || !isLoggedIn || isSignupPage;
         this.showNavbar = !this.showHeader && isLoggedIn;

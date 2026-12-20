@@ -1,3 +1,6 @@
 
 # Environment secrets
 .env
+
+# Local SQLite database
+db.sqlite3*

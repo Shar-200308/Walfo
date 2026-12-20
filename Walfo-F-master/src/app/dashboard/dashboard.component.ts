@@ -37,6 +37,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   private stream: MediaStream | null = null;
   private faceDetectionInterval: any;
   private playHandler: (() => void) | null = null;
+  private metadataHandler: (() => void) | null = null;
   private isDestroyed = false;
 
   public documentsData: any[] = [];
@@ -152,6 +153,9 @@ export class DashboardComponent implements OnInit, OnDestroy {
     this.loadingModels = true;
     this.faceStatusMessage = 'Loading face detection models...';
     try {
+      if (typeof faceapi === 'undefined' || !faceapi?.nets) {
+        throw new Error('Face detection library not loaded.');
+      }
       // Use vladmandic CDN — must match the @vladmandic/face-api library in index.html
       const modelUrl = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model';
       if (!faceapi.nets.ssdMobilenetv1.isLoaded) {
@@ -182,7 +186,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: 320, height: 240, facingMode: 'user' },
+        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false
       });
 
@@ -224,6 +228,10 @@ export class DashboardComponent implements OnInit, OnDestroy {
         this.webcamVideo.nativeElement.removeEventListener('play', this.playHandler);
         this.playHandler = null;
       }
+      if (this.metadataHandler) {
+        this.webcamVideo.nativeElement.removeEventListener('loadedmetadata', this.metadataHandler);
+        this.metadataHandler = null;
+      }
       this.webcamVideo.nativeElement.srcObject = null;
     }
     this.isCameraActive = false;
@@ -248,15 +256,20 @@ export class DashboardComponent implements OnInit, OnDestroy {
     if (this.playHandler) {
       video.removeEventListener('play', this.playHandler);
     }
+    if (this.metadataHandler) {
+      video.removeEventListener('loadedmetadata', this.metadataHandler);
+      this.metadataHandler = null;
+    }
     if (this.faceDetectionInterval) {
       clearInterval(this.faceDetectionInterval);
       this.faceDetectionInterval = null;
     }
 
-    this.playHandler = () => {
+    const startDetectionLoop = () => {
       if (this.faceDetectionInterval || this.isDestroyed || !this.isCameraActive) return;
+      if (video.videoWidth <= 0 || video.videoHeight <= 0) return;
 
-      const displaySize = { width: video.videoWidth || 320, height: video.videoHeight || 240 };
+      const displaySize = { width: video.videoWidth, height: video.videoHeight };
       if (typeof faceapi !== 'undefined') {
         faceapi.matchDimensions(canvas, displaySize);
       }
@@ -265,6 +278,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
       this.faceDetectionInterval = setInterval(async () => {
         if (isDetecting || !this.isCameraActive || video.paused || video.ended) return;
+        if (video.videoWidth <= 0 || video.videoHeight <= 0) return;
 
         isDetecting = true;
         try {
@@ -276,8 +290,8 @@ export class DashboardComponent implements OnInit, OnDestroy {
             this.faceStatusMessage = 'Face detected! Click "Save Face Photo".';
             this.faceDescriptor = Array.from(detection.descriptor);
             const tempCanvas = document.createElement('canvas');
-            tempCanvas.width = video.videoWidth || 320;
-            tempCanvas.height = video.videoHeight || 240;
+            tempCanvas.width = video.videoWidth;
+            tempCanvas.height = video.videoHeight;
             tempCanvas.getContext('2d')?.drawImage(video, 0, 0, tempCanvas.width, tempCanvas.height);
             this.faceImageBase64 = tempCanvas.toDataURL('image/jpeg', 0.85);
             faceapi.draw.drawDetections(canvas, faceapi.resizeResults(detection, displaySize));
@@ -293,6 +307,23 @@ export class DashboardComponent implements OnInit, OnDestroy {
           isDetecting = false;
         }
       }, 300);
+    };
+
+    this.playHandler = () => {
+      if (this.faceDetectionInterval || this.isDestroyed || !this.isCameraActive) return;
+
+      if (video.videoWidth > 0 && video.videoHeight > 0) {
+        startDetectionLoop();
+      } else {
+        if (this.metadataHandler) {
+          video.removeEventListener('loadedmetadata', this.metadataHandler);
+        }
+        this.metadataHandler = () => {
+          this.metadataHandler = null;
+          startDetectionLoop();
+        };
+        video.addEventListener('loadedmetadata', this.metadataHandler, { once: true });
+      }
     };
 
     video.addEventListener('play', this.playHandler);

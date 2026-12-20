@@ -22,14 +22,24 @@ export class AuthService implements CanActivate {
         if (response && response.status) {
           return true;
         }
-        this.user.removeToken();
-        this.router.navigate(['/login']);
+        if (response && response.status === false) {
+          this.user.removeToken();
+          this.router.navigate(['/login']);
+          return false;
+        }
         return false;
       }),
       catchError(err => {
-        this.user.removeToken();
-        this.router.navigate(['/login']);
-        return of(false);
+        if (err?.status === 401 || err?.status === 403) {
+          this.user.removeToken();
+          this.router.navigate(['/login']);
+          return of(false);
+        }
+        if (err?.status === 0 || err?.status >= 500) {
+          // Keep user logged in during Render cold starts, offline blips, or 5xx errors
+          return of(true);
+        }
+        return of(true);
       })
     );
   }

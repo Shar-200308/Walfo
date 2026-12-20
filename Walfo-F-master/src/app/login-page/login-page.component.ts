@@ -75,6 +75,7 @@ export class LoginPageComponent implements OnInit, OnDestroy {
   private stream: MediaStream | null = null;
   private faceDetectionInterval: any;
   private playHandler: (() => void) | null = null;
+  private metadataHandler: (() => void) | null = null;
 
   @ViewChild('toaster') toaster: ToasterComponent | any;
 
@@ -329,6 +330,9 @@ export class LoginPageComponent implements OnInit, OnDestroy {
 
     if (!this.modelsLoadPromise) {
       this.modelsLoadPromise = (async () => {
+        if (typeof faceapi === 'undefined' || !faceapi?.nets) {
+          throw new Error('Face detection library not loaded.');
+        }
         const modelUrl = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model';
         if (!faceapi.nets.ssdMobilenetv1.isLoaded) {
           await faceapi.nets.ssdMobilenetv1.loadFromUri(modelUrl);
@@ -370,7 +374,7 @@ export class LoginPageComponent implements OnInit, OnDestroy {
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: 320, height: 240, facingMode: 'user' },
+        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false
       });
 
@@ -411,6 +415,10 @@ export class LoginPageComponent implements OnInit, OnDestroy {
       if (this.playHandler) {
         this.webcamVideo.nativeElement.removeEventListener('play', this.playHandler);
         this.playHandler = null;
+      }
+      if (this.metadataHandler) {
+        this.webcamVideo.nativeElement.removeEventListener('loadedmetadata', this.metadataHandler);
+        this.metadataHandler = null;
       }
       this.webcamVideo.nativeElement.srcObject = null;
     }
@@ -500,25 +508,30 @@ export class LoginPageComponent implements OnInit, OnDestroy {
     if (this.playHandler) {
       video.removeEventListener('play', this.playHandler);
     }
+    if (this.metadataHandler) {
+      video.removeEventListener('loadedmetadata', this.metadataHandler);
+      this.metadataHandler = null;
+    }
     if (this.faceDetectionInterval) {
       clearInterval(this.faceDetectionInterval);
       this.faceDetectionInterval = null;
     }
 
-    this.playHandler = () => {
+    const startDetectionLoop = () => {
       if (this.faceDetectionInterval || this.isDestroyed || !this.isCameraActive) return;
+      if (video.videoWidth <= 0 || video.videoHeight <= 0) return;
 
-      const displaySize = { width: video.videoWidth || 320, height: video.videoHeight || 240 };
+      const displaySize = { width: video.videoWidth, height: video.videoHeight };
       if (typeof faceapi !== 'undefined') {
         faceapi.matchDimensions(canvas, displaySize);
       }
 
       let continuousFrames = 0;
       let isDetecting = false;
-      let consecutiveMismatchFrames = 0;
 
       this.faceDetectionInterval = setInterval(async () => {
         if (isDetecting || !this.isCameraActive || video.paused || video.ended || this.mismatchBlocked) return;
+        if (video.videoWidth <= 0 || video.videoHeight <= 0) return;
 
         isDetecting = true;
         try {
@@ -540,50 +553,24 @@ export class LoginPageComponent implements OnInit, OnDestroy {
             this.faceDescriptor = Array.from(detection.descriptor);
             this.captureBase64Frame(video);
 
-            // ── Step 1: Frontal Match Sanity Check ────────────────────────
-            // Only check when looking straight forward (never during liveness head turns)
-            if (this.registeredDescriptor && Array.isArray(this.registeredDescriptor)) {
-              const landmarks = detection.landmarks;
-              const positions = landmarks.positions;
-              const leftEyePts = this.getLandmarkPoints(landmarks, LEFT_EYE);
-              const rightEyePts = this.getLandmarkPoints(landmarks, RIGHT_EYE);
-              const leftEyeCenter = { x: leftEyePts.reduce((s, p) => s + p.x, 0) / 6, y: leftEyePts.reduce((s, p) => s + p.y, 0) / 6 };
-              const rightEyeCenter = { x: rightEyePts.reduce((s, p) => s + p.x, 0) / 6, y: rightEyePts.reduce((s, p) => s + p.y, 0) / 6 };
-              const eyeMidX = (leftEyeCenter.x + rightEyeCenter.x) / 2;
-              const eyeDist = Math.sqrt((leftEyeCenter.x - rightEyeCenter.x) ** 2 + (leftEyeCenter.y - rightEyeCenter.y) ** 2) || 1;
-              const relativeNoseRatioX = (positions[NOSE_TIP].x - eyeMidX) / eyeDist;
+            // ── Step 1: Best Frontal Frame Selection ──────────────────────
+            // Track the straightest (lowest nose ratio) frontal frame for backend verification
+            // without prematurely locking users out client-side on cross-device camera differences.
+            const landmarks = detection.landmarks;
+            const positions = landmarks.positions;
+            const leftEyePts = this.getLandmarkPoints(landmarks, LEFT_EYE);
+            const rightEyePts = this.getLandmarkPoints(landmarks, RIGHT_EYE);
+            const leftEyeCenter = { x: leftEyePts.reduce((s, p) => s + p.x, 0) / 6, y: leftEyePts.reduce((s, p) => s + p.y, 0) / 6 };
+            const rightEyeCenter = { x: rightEyePts.reduce((s, p) => s + p.x, 0) / 6, y: rightEyePts.reduce((s, p) => s + p.y, 0) / 6 };
+            const eyeMidX = (leftEyeCenter.x + rightEyeCenter.x) / 2;
+            const eyeDist = Math.sqrt((leftEyeCenter.x - rightEyeCenter.x) ** 2 + (leftEyeCenter.y - rightEyeCenter.y) ** 2) || 1;
+            const relativeNoseRatioX = (positions[NOSE_TIP].x - eyeMidX) / eyeDist;
+            const noseScore = Math.abs(relativeNoseRatioX);
 
-              // Only check matching when facing straight
-              if (Math.abs(relativeNoseRatioX) < 0.15) {
-                const dist = Math.sqrt(
-                  this.registeredDescriptor.reduce((sum: number, val: number, idx: number) => sum + (val - this.faceDescriptor![idx]) ** 2, 0)
-                );
-
-                if (dist < this.FACE_MATCH_THRESHOLD) {
-                  consecutiveMismatchFrames = 0;
-                  this.bestFrontalDescriptor = [...this.faceDescriptor];
-                  this.bestFrontalImage = this.faceImageBase64;
-                } else {
-                  consecutiveMismatchFrames++;
-                  // Only lock down after 25 consecutive frontal frames (~5 seconds of looking straight with an intruder face)
-                  if (consecutiveMismatchFrames >= 25) {
-                    if (!this.spoofAlertSent) {
-                      this.spoofAlertSent = true;
-                      this.sendSpoofAlert('Unauthorized Access Attempt: Face mismatch detected! Someone is attempting to misuse your account');
-                    }
-                    this.mismatchBlocked = true;
-                    this.livenessVerified = false;
-                    this.stopCamera();
-                    this.faceStatusMessage = '🚨 LOCKDOWN: Face mismatch! Someone is attempting to misuse your account. Alert email sent to owner.';
-                    this.toaster.title = '🚨 Face Mismatch';
-                    this.toaster.message = 'Face mismatch detected! An alert email with captured photo has been sent to the account owner.';
-                    this.toaster.isRed = true;
-                    this.toaster.sIcon = false;
-                    this.toaster.showToaster();
-                    return;
-                  }
-                }
-              }
+            if (!this.headTurnConfirmed && noseScore < 0.15 && noseScore <= this.bestFrontalNoseScore) {
+              this.bestFrontalNoseScore = noseScore;
+              this.bestFrontalDescriptor = [...this.faceDescriptor];
+              this.bestFrontalImage = this.faceImageBase64;
             }
 
             // ── Step 2: Run Directional Liveness ─────
@@ -604,7 +591,6 @@ export class LoginPageComponent implements OnInit, OnDestroy {
             this.faceDescriptor = null;
             this.faceImageBase64 = null;
             continuousFrames = 0;
-            consecutiveMismatchFrames = 0;
             if (!this.livenessVerified && !this.mismatchBlocked) {
               this.faceStatusMessage = 'Looking for face... Please align your face in camera view.';
             }
@@ -615,6 +601,23 @@ export class LoginPageComponent implements OnInit, OnDestroy {
           isDetecting = false;
         }
       }, 200);
+    };
+
+    this.playHandler = () => {
+      if (this.faceDetectionInterval || this.isDestroyed || !this.isCameraActive) return;
+
+      if (video.videoWidth > 0 && video.videoHeight > 0) {
+        startDetectionLoop();
+      } else {
+        if (this.metadataHandler) {
+          video.removeEventListener('loadedmetadata', this.metadataHandler);
+        }
+        this.metadataHandler = () => {
+          this.metadataHandler = null;
+          startDetectionLoop();
+        };
+        video.addEventListener('loadedmetadata', this.metadataHandler, { once: true });
+      }
     };
 
     video.addEventListener('play', this.playHandler);
@@ -727,7 +730,7 @@ export class LoginPageComponent implements OnInit, OnDestroy {
           this.toaster.showToaster();
           return;
         }
-        this.handleVerificationFailure(error?.error?.message);
+        this.handleVerificationFailure(error?.error?.message || error?.error?.detail);
       }
     });
   }
@@ -777,9 +780,17 @@ export class LoginPageComponent implements OnInit, OnDestroy {
           const res = response;
           this.verifyingOtp = false;
           if (res.status) {
-            localStorage.setItem('studentToken', res.token);
+            if (!this.isValidToken(res.token)) {
+              this.toaster.title = 'Error';
+              this.toaster.message = 'Verification succeeded, but no valid session token was returned. Please try again.';
+              this.toaster.sIcon = false;
+              this.toaster.isRed = true;
+              this.toaster.showToaster();
+              return;
+            }
+            localStorage.setItem('studentToken', res.token.trim());
             if (res.name) localStorage.setItem('nickname', res.name);
-            if (res.user_id) localStorage.setItem('user_id', res.user_id);
+            if (res.user_id) localStorage.setItem('user_id', String(res.user_id));
             this.router.navigate(['/dashboard']);
           } else {
             this.toaster.title = 'Error';
@@ -806,18 +817,65 @@ export class LoginPageComponent implements OnInit, OnDestroy {
   @ViewChild('otp3', { static: false }) otp3!: ElementRef<HTMLInputElement>;
   @ViewChild('otp4', { static: false }) otp4!: ElementRef<HTMLInputElement>;
 
+  private isValidToken(token: any): boolean {
+    return typeof token === 'string' && Boolean(token.trim()) && token !== 'null' && token !== 'undefined';
+  }
+
   onInput(event: any, current: HTMLInputElement, next?: HTMLInputElement) {
-    const inputValue = current.value;
+    const inputValue = current.value || '';
     const numericValue = inputValue.replace(/[^0-9]/g, '');
+    const controlName = this.getControlName(current);
+
+    if (numericValue.length > 1) {
+      this.fillOtpDigits(numericValue);
+      return;
+    }
+
     current.value = numericValue;
+    if (controlName) {
+      this.otpForm.get(controlName)?.setValue(numericValue, { emitEvent: false });
+    }
     if (numericValue && next) {
       next.focus();
     }
-    if (event.inputType === 'deleteContentBackward') {
+    if (event?.inputType === 'deleteContentBackward') {
       const previous = this.getPreviousInput(current);
       if (previous) {
         previous.focus();
       }
+    }
+  }
+
+  onOtpPaste(event: ClipboardEvent) {
+    const pasted = (event.clipboardData?.getData('text') || '').replace(/[^0-9]/g, '');
+    if (pasted.length > 0) {
+      event.preventDefault();
+      this.fillOtpDigits(pasted);
+    }
+  }
+
+  private fillOtpDigits(digits: string) {
+    const clean = digits.replace(/[^0-9]/g, '').slice(0, 4);
+    const inputs = [this.otp1?.nativeElement, this.otp2?.nativeElement, this.otp3?.nativeElement, this.otp4?.nativeElement];
+    const controls = ['otp1', 'otp2', 'otp3', 'otp4'];
+    let lastFilledIndex = 0;
+    for (let i = 0; i < 4; i++) {
+      const digit = clean[i] || '';
+      if (inputs[i]) inputs[i].value = digit;
+      this.otpForm.get(controls[i])?.setValue(digit, { emitEvent: false });
+      if (digit) lastFilledIndex = i;
+    }
+    this.otpForm.updateValueAndValidity();
+    inputs[lastFilledIndex]?.focus();
+  }
+
+  private getControlName(current: HTMLInputElement): string | null {
+    switch (current) {
+      case this.otp1?.nativeElement: return 'otp1';
+      case this.otp2?.nativeElement: return 'otp2';
+      case this.otp3?.nativeElement: return 'otp3';
+      case this.otp4?.nativeElement: return 'otp4';
+      default: return null;
     }
   }
 
