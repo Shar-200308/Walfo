@@ -343,6 +343,13 @@ export class LoginPageComponent implements OnInit, OnDestroy {
         if (!faceapi.nets.faceRecognitionNet.isLoaded) {
           await faceapi.nets.faceRecognitionNet.loadFromUri(modelUrl);
         }
+        if (faceapi.nets.tinyFaceDetector && !faceapi.nets.tinyFaceDetector.isLoaded) {
+          try {
+            await faceapi.nets.tinyFaceDetector.loadFromUri(modelUrl);
+          } catch (tinyErr) {
+            console.warn('Optional tinyFaceDetector model failed to load:', tinyErr);
+          }
+        }
         this.modelsLoaded = true;
       })().finally(() => {
         this.modelsLoadPromise = null;
@@ -501,6 +508,22 @@ export class LoginPageComponent implements OnInit, OnDestroy {
     }
   }
 
+  private async detectFaceWithFallback(video: HTMLVideoElement): Promise<any> {
+    let detection = await faceapi
+      .detectSingleFace(video, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.3 }))
+      .withFaceLandmarks()
+      .withFaceDescriptor();
+
+    if (!detection && faceapi.nets?.tinyFaceDetector?.isLoaded) {
+      detection = await faceapi
+        .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.3 }))
+        .withFaceLandmarks()
+        .withFaceDescriptor();
+    }
+
+    return detection;
+  }
+
   startFaceDetection() {
     const video = this.webcamVideo.nativeElement;
     const canvas = this.webcamCanvas.nativeElement;
@@ -521,7 +544,7 @@ export class LoginPageComponent implements OnInit, OnDestroy {
       if (this.faceDetectionInterval || this.isDestroyed || !this.isCameraActive) return;
       if (video.videoWidth <= 0 || video.videoHeight <= 0) return;
 
-      const displaySize = { width: video.videoWidth, height: video.videoHeight };
+      let displaySize = { width: video.videoWidth, height: video.videoHeight };
       if (typeof faceapi !== 'undefined') {
         faceapi.matchDimensions(canvas, displaySize);
       }
@@ -530,15 +553,19 @@ export class LoginPageComponent implements OnInit, OnDestroy {
       let isDetecting = false;
 
       this.faceDetectionInterval = setInterval(async () => {
-        if (isDetecting || !this.isCameraActive || video.paused || video.ended || this.mismatchBlocked) return;
+        if (isDetecting || !this.isCameraActive || video.paused || video.ended || video.readyState < 2 || this.mismatchBlocked) return;
         if (video.videoWidth <= 0 || video.videoHeight <= 0) return;
+
+        if (video.videoWidth !== displaySize.width || video.videoHeight !== displaySize.height) {
+          displaySize = { width: video.videoWidth, height: video.videoHeight };
+          if (typeof faceapi !== 'undefined') {
+            faceapi.matchDimensions(canvas, displaySize);
+          }
+        }
 
         isDetecting = true;
         try {
-          const detection = await faceapi
-            .detectSingleFace(video)
-            .withFaceLandmarks()
-            .withFaceDescriptor();
+          const detection = await this.detectFaceWithFallback(video);
 
           const ctx = canvas.getContext('2d');
           ctx?.clearRect(0, 0, canvas.width, canvas.height);
