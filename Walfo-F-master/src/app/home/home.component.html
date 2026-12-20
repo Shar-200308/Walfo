@@ -29,14 +29,59 @@
       </div>
 
       <div class="hero-visual">
-        <div class="visual-frame">
-          <div class="visual-topbar" aria-hidden="true">
-            <span class="dot"></span>
-            <span class="dot"></span>
-            <span class="dot"></span>
-            <span class="visual-tag">Student Vault Ready</span>
+        <div
+          class="visual-frame"
+          role="region"
+          aria-roledescription="carousel"
+          aria-label="Walfo vault highlights"
+          (mouseenter)="pauseAutoSlide()"
+          (mouseleave)="resumeAutoSlide()"
+          (focusin)="pauseAutoSlide()"
+          (focusout)="resumeAutoSlide()">
+          <div class="visual-topbar">
+            <div class="slide-dots" role="tablist" aria-label="Choose showcase slide">
+              @for (slide of slides; track slide.badge; let i = $index) {
+                <button
+                  type="button"
+                  class="dot"
+                  [class.is-active]="currentSlide === i"
+                  (click)="goToSlide(i)"
+                  [attr.aria-label]="'Show slide ' + (i + 1) + ': ' + slide.badge"
+                  [attr.aria-selected]="currentSlide === i"
+                  role="tab">
+                </button>
+              }
+            </div>
+            <span class="visual-tag">{{ slides[currentSlide].badge }}</span>
           </div>
-          <img src="/home_img.png" alt="Walfo secure student document vault illustration">
+
+          <div class="slides-viewport">
+            <div class="slides-track" [style.transform]="'translateX(-' + (currentSlide * 100) + '%)'">
+              @for (slide of slides; track slide.badge) {
+                <div class="slide-item">
+                  <img [src]="slide.image" [alt]="slide.alt">
+                  <div class="slide-caption">
+                    <strong>{{ slide.title }}</strong>
+                    <span>{{ slide.caption }}</span>
+                  </div>
+                </div>
+              }
+            </div>
+          </div>
+
+          <div class="slide-controls">
+            <button type="button" class="slide-nav-btn" (click)="prevSlide()" aria-label="Previous slide">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 18 9 12 15 6"></polyline>
+              </svg>
+            </button>
+            <span class="slide-counter tabular-nums">{{ currentSlide + 1 }} / {{ slides.length }}</span>
+            <button type="button" class="slide-nav-btn" (click)="nextSlide()" aria-label="Next slide">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6"></polyline>
+              </svg>
+            </button>
+          </div>
         </div>
       </div>
     </div>

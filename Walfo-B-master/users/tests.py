@@ -324,3 +324,11 @@ class SecurityThrottleAndLivenessTests(TestCase):
         self.user.refresh_from_db()
         self.assertIsNotNone(self.user.face_descriptor)
         mock_email.assert_called_once()
+
+    @patch('users.views._send_email_async')
+    def test_create_user_rejects_invalid_email_format(self, mock_email):
+        res = self.client.post('/user/create', {'email': 'not-an-email'}, format='json')
+        self.assertEqual(res.status_code, 200)
+        self.assertFalse(res.json()['status'])
+        self.assertIn('valid email', res.json()['message'].lower())
+        mock_email.assert_not_called()

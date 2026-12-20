@@ -23,5 +23,24 @@ describe('HomeComponent', () => {
 
   it('should create', () => {
     expect(component).toBeTruthy();
+    expect(component.slides.length).toBe(3);
+    expect(component.currentSlide).toBe(0);
+  });
+
+  it('should advance, wrap, and select slides manually', () => {
+    component.nextSlide();
+    expect(component.currentSlide).toBe(1);
+
+    component.nextSlide();
+    expect(component.currentSlide).toBe(2);
+
+    component.nextSlide();
+    expect(component.currentSlide).toBe(0);
+
+    component.prevSlide();
+    expect(component.currentSlide).toBe(2);
+
+    component.goToSlide(1);
+    expect(component.currentSlide).toBe(1);
   });
 });

@@ -53,10 +53,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   @ViewChild('webcamVideo') webcamVideo!: ElementRef<HTMLVideoElement>;
   @ViewChild('webcamCanvas') webcamCanvas!: ElementRef<HTMLCanvasElement>;
 
-  constructor(private web: WebService) {
-    this.getData();
-    this.getUserProfile();
-  }
+  constructor(private web: WebService) {}
 
   getUserProfile() {
     this.web.validateToken().subscribe({
@@ -126,7 +123,10 @@ export class DashboardComponent implements OnInit, OnDestroy {
     return this.web.serverIp + source;
   }
 
-  ngOnInit() {}
+  ngOnInit() {
+    this.getData();
+    this.getUserProfile();
+  }
 
   ngOnDestroy() {
     this.isDestroyed = true;

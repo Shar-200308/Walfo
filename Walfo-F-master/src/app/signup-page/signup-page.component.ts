@@ -58,7 +58,7 @@ export class SignupPageComponent implements OnInit, OnDestroy {
   constructor(public router: Router, private web: WebService) {
     this.signupForm = new FormGroup({
       name: new FormControl('', [Validators.required]),
-      email: new FormControl('', [Validators.required]),
+      email: new FormControl('', [Validators.required, Validators.email]),
       password: new FormControl('', [Validators.required]),
     });
     this.otpForm = new FormGroup({
@@ -526,7 +526,7 @@ export class SignupPageComponent implements OnInit, OnDestroy {
           this.toaster.sIcon = true;
           this.toaster.showToaster();
           localStorage.setItem('studentToken', res.token.trim());
-          localStorage.setItem('nickname', res.name || this.signupForm.value.name);
+          localStorage.setItem('nickname', (res.name || this.signupForm.value.name || '').trim());
           if (res.user_id) localStorage.setItem('user_id', String(res.user_id));
           this.welcomeTimeout1 = setTimeout(() => {
             this.welcome = true;

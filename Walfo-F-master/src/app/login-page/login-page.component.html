@@ -44,6 +44,9 @@
               @if (loginForm.get('email').hasError('required') && loginForm.get('email').touched) {
                 <p class="vault-error">This field is required</p>
               }
+              @if (loginForm.get('email').hasError('email') && loginForm.get('email').touched) {
+                <p class="vault-error">Enter a valid email address</p>
+              }
             </div>
 
             <div class="field-group">

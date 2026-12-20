@@ -1,6 +1,7 @@
-import {Component, OnInit, ChangeDetectionStrategy} from '@angular/core';
-import {UserDetailsService} from './user-details.service';
-import {ActivatedRoute, NavigationEnd, Router} from '@angular/router';
+import { Component, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
+import { UserDetailsService } from './user-details.service';
+import { NavigationEnd, Router } from '@angular/router';
+import { Subscription } from 'rxjs';
 
 @Component({
   selector: 'app-root',
@@ -9,33 +10,34 @@ import {ActivatedRoute, NavigationEnd, Router} from '@angular/router';
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './app.component.css'
 })
-export class AppComponent implements OnInit {
+export class AppComponent implements OnInit, OnDestroy {
   title = 'Walfo-F';
   showHeader = true;
   showNavbar = false;
+  private routerSub: Subscription | null = null;
 
-  constructor(private router: Router, private userDetails: UserDetailsService) {
-
-  }
-
+  constructor(private router: Router, private userDetails: UserDetailsService) {}
 
   ngOnInit() {
-    this.router.events.subscribe((event: any) => {
+    this.routerSub = this.router.events.subscribe((event: any) => {
       if (event instanceof NavigationEnd) {
-        const currentUrl = event.urlAfterRedirects;
-
-        const isLoginPage = currentUrl === '/login';
-        const isSignupPage = currentUrl === '/signup';
-        const isHomePage = currentUrl === '/' || currentUrl === '';
+        const cleanPath = (event.urlAfterRedirects || '/').split('?')[0].split('#')[0];
+        const isPublicAuthOrLanding =
+          cleanPath === '/' ||
+          cleanPath === '' ||
+          cleanPath === '/login' ||
+          cleanPath === '/signup' ||
+          cleanPath === '/forgot-password';
         const isLoggedIn = this.userDetails.isLoggedIn();
 
-        this.showHeader = isLoginPage || isHomePage || !isLoggedIn || isSignupPage;
+        this.showHeader = isPublicAuthOrLanding || !isLoggedIn;
         this.showNavbar = !this.showHeader && isLoggedIn;
       }
-    })
+    });
   }
 
-
-
-
+  ngOnDestroy() {
+    this.routerSub?.unsubscribe();
+    this.routerSub = null;
+  }
 }

@@ -93,20 +93,35 @@
 .visual-topbar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   padding: 4px 6px 12px;
   border-bottom: 1px solid var(--border-subtle);
   margin-bottom: 12px;
 }
 
-.visual-topbar .dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--border-strong);
+.slide-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
 }
 
-.visual-topbar .dot:first-child {
+.visual-topbar .dot {
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--border-strong);
+  cursor: pointer;
+  transition: width 0.25s ease, background-color 0.25s ease;
+}
+
+.visual-topbar .dot:hover {
+  background: var(--text-muted);
+}
+
+.visual-topbar .dot.is-active {
+  width: 24px;
   background: var(--accent-mint-dark);
 }
 
@@ -120,12 +135,88 @@
   border-radius: var(--radius-pill);
 }
 
+.slides-viewport {
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+}
+
+.slides-track {
+  display: flex;
+  width: 100%;
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.slide-item {
+  flex: 0 0 100%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
 .visual-frame img {
   display: block;
   width: 100%;
-  max-height: 360px;
+  height: 250px;
   object-fit: contain;
   margin: 0 auto;
+}
+
+.slide-caption {
+  width: 100%;
+  text-align: center;
+  padding: 4px 8px 2px;
+}
+
+.slide-caption strong {
+  display: block;
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  margin-bottom: 3px;
+}
+
+.slide-caption span {
+  display: block;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.slide-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 10px;
+  margin-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.slide-nav-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-subtle);
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.slide-nav-btn:hover {
+  background: var(--accent-mint-soft);
+  border-color: var(--accent-mint-dark);
+}
+
+.slide-counter {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
 }
 
 /* ── Feature Cards ── */
@@ -202,7 +293,7 @@
   }
 
   .visual-frame img {
-    max-height: 400px;
+    height: 280px;
   }
 
   .features-grid {

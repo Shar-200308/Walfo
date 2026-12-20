@@ -81,7 +81,7 @@ export class LoginPageComponent implements OnInit, OnDestroy {
 
   constructor(public router: Router, private web: WebService) {
     this.loginForm = new FormGroup({
-      email: new FormControl('', [Validators.required]),
+      email: new FormControl('', [Validators.required, Validators.email]),
       password: new FormControl('', [Validators.required]),
     });
     this.otpForm = new FormGroup({

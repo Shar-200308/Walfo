@@ -30,6 +30,7 @@ from email.message import MIMEPart
 from django.conf import settings
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.core.mail import send_mail, EmailMultiAlternatives
 from django.utils import timezone as django_timezone
 from django.utils.html import escape
@@ -226,6 +227,11 @@ def createUser(request):
         email = (request.data.get('email') or '').strip().lower()
         if not email:
             response_details['message'] = 'Email is required'
+            return Response(response_details)
+        try:
+            validate_email(email)
+        except ValidationError:
+            response_details['message'] = 'Enter a valid email address'
             return Response(response_details)
 
         if User.objects.filter(email__iexact=email).exists():
@@ -527,7 +533,7 @@ def verify_face_and_send_otp(request):
             "status": False,
             "status_code": 500,
             "message": "Error during face verification.",
-        })
+        }, status=500)
 
 
 def _send_mismatch_alert(user, email, request):
