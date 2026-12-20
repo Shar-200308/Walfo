@@ -258,6 +258,31 @@ img, video, canvas {
   background: var(--accent-mint-dark);
 }
 
+@media screen and (max-width: 440px) {
+  .step-progress {
+    padding: 8px 10px;
+    gap: 4px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .step-item {
+    font-size: 0.7rem;
+    gap: 4px;
+  }
+
+  .step-dot {
+    width: 19px;
+    height: 19px;
+    font-size: 0.66rem;
+  }
+
+  .step-line {
+    min-width: 8px;
+    max-width: 22px;
+  }
+}
+
 /* ── Shared Form Controls & Buttons ── */
 .field-stack {
   display: flex;

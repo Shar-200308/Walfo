@@ -795,48 +795,78 @@ export class LoginPageComponent implements OnInit, OnDestroy {
 
   verifyOtp() {
     if (this.verifyingOtp) return;
-    if (this.otpForm.valid) {
-      this.verifyingOtp = true;
-      const otp = this.otpForm.value.otp1 + this.otpForm.value.otp2 + this.otpForm.value.otp3 + this.otpForm.value.otp4;
-      const data = {
-        email: (this.loginForm.value.email || '').trim().toLowerCase(),
-        otp
-      };
-      this.web.loginVerify(data).subscribe({
-        next: (response: any) => {
-          const res = response;
-          this.verifyingOtp = false;
-          if (res.status) {
-            if (!this.isValidToken(res.token)) {
-              this.toaster.title = 'Error';
-              this.toaster.message = 'Verification succeeded, but no valid session token was returned. Please try again.';
-              this.toaster.sIcon = false;
-              this.toaster.isRed = true;
-              this.toaster.showToaster();
-              return;
-            }
-            localStorage.setItem('studentToken', res.token.trim());
-            if (res.name) localStorage.setItem('nickname', res.name);
-            if (res.user_id) localStorage.setItem('user_id', String(res.user_id));
-            this.router.navigate(['/dashboard']);
-          } else {
+    const otp = (
+      (this.otp1?.nativeElement?.value ?? this.otpForm.value.otp1 ?? '') +
+      (this.otp2?.nativeElement?.value ?? this.otpForm.value.otp2 ?? '') +
+      (this.otp3?.nativeElement?.value ?? this.otpForm.value.otp3 ?? '') +
+      (this.otp4?.nativeElement?.value ?? this.otpForm.value.otp4 ?? '')
+    ).replace(/[^0-9]/g, '');
+
+    if (otp.length !== 4) {
+      this.toaster.title = 'Error';
+      this.toaster.message = 'Please enter the complete 4-digit OTP.';
+      this.toaster.sIcon = false;
+      this.toaster.isRed = true;
+      this.toaster.showToaster();
+      return;
+    }
+
+    this.verifyingOtp = true;
+    const data = {
+      email: (this.loginForm.value.email || '').trim().toLowerCase(),
+      otp
+    };
+    this.web.loginVerify(data).subscribe({
+      next: (response: any) => {
+        const res = response;
+        if (res.status) {
+          if (!this.isValidToken(res.token)) {
+            this.verifyingOtp = false;
             this.toaster.title = 'Error';
-            this.toaster.message = res.message;
+            this.toaster.message = 'Verification succeeded, but no valid session token was returned. Please try again.';
             this.toaster.sIcon = false;
             this.toaster.isRed = true;
             this.toaster.showToaster();
+            return;
           }
-        },
-        error: (err: any) => {
+          localStorage.setItem('studentToken', res.token.trim());
+          if (res.name) localStorage.setItem('nickname', res.name);
+          if (res.user_id) localStorage.setItem('user_id', String(res.user_id));
+          this.router.navigate(['/dashboard']).then((navigated) => {
+            this.verifyingOtp = false;
+            if (!navigated) {
+              this.toaster.title = 'Navigation Error';
+              this.toaster.message = 'OTP verified, but opening your dashboard failed. Please tap Verify & Open Vault again.';
+              this.toaster.sIcon = false;
+              this.toaster.isRed = true;
+              this.toaster.showToaster();
+            }
+          }).catch(() => {
+            this.verifyingOtp = false;
+            this.toaster.title = 'Navigation Error';
+            this.toaster.message = 'OTP verified, but opening your dashboard failed. Please refresh and try again.';
+            this.toaster.sIcon = false;
+            this.toaster.isRed = true;
+            this.toaster.showToaster();
+          });
+        } else {
           this.verifyingOtp = false;
           this.toaster.title = 'Error';
-          this.toaster.message = err?.error?.message || err?.error?.detail || 'Verification failed. Please check OTP and try again.';
+          this.toaster.message = res.message;
           this.toaster.sIcon = false;
           this.toaster.isRed = true;
           this.toaster.showToaster();
         }
-      });
-    }
+      },
+      error: (err: any) => {
+        this.verifyingOtp = false;
+        this.toaster.title = 'Error';
+        this.toaster.message = err?.error?.message || err?.error?.detail || 'Verification failed. Please check OTP and try again.';
+        this.toaster.sIcon = false;
+        this.toaster.isRed = true;
+        this.toaster.showToaster();
+      }
+    });
   }
 
   @ViewChild('otp1', { static: false }) otp1!: ElementRef<HTMLInputElement>;

@@ -491,9 +491,15 @@ export class SignupPageComponent implements OnInit, OnDestroy {
   }
 
   verifyOtp() {
-    if (!this.otpForm.valid || this.verifyingOtp) return;  // prevent incomplete or double submission
+    if (this.verifyingOtp) return;  // prevent incomplete or double submission
+    const otp = (
+      (this.otp1?.nativeElement?.value ?? this.otpForm.value.otp1 ?? '') +
+      (this.otp2?.nativeElement?.value ?? this.otpForm.value.otp2 ?? '') +
+      (this.otp3?.nativeElement?.value ?? this.otpForm.value.otp3 ?? '') +
+      (this.otp4?.nativeElement?.value ?? this.otpForm.value.otp4 ?? '')
+    ).replace(/[^0-9]/g, '');
+    if (otp.length !== 4) return;
     this.verifyingOtp = true;
-    const otp = this.otpForm.value.otp1 + this.otpForm.value.otp2 + this.otpForm.value.otp3 + this.otpForm.value.otp4;
     this.restorePendingFaceSession();
     const descriptorToSend = this.bestFrontalDescriptor || this.faceDescriptor;
     const imageToSend = this.bestFrontalImage || this.faceImageBase64;
