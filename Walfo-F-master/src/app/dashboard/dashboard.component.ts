@@ -72,6 +72,15 @@ export class DashboardComponent implements OnInit, OnDestroy {
     });
   }
 
+  get totalPages(): number {
+    return Math.max(1, Math.ceil((this.totalDocuments || 0) / this.PAGE_SIZE));
+  }
+
+  goToPage(page: number) {
+    if (page < 1 || page > this.totalPages || page === this.currentPage || this.isLoading) return;
+    this.getData(page);
+  }
+
   getData(page: number = 1) {
     this.isLoading = true;
     this.web.getDocuments(page, this.PAGE_SIZE).subscribe({
@@ -81,7 +90,11 @@ export class DashboardComponent implements OnInit, OnDestroy {
         if (res && res.status) {
           this.allDocuments = res.data || [];
           this.totalDocuments = res.total ?? this.allDocuments.length;
-          this.currentPage = res.page ?? 1;
+          this.currentPage = res.page ?? page;
+          if (this.allDocuments.length === 0 && this.currentPage > 1) {
+            this.getData(this.currentPage - 1);
+            return;
+          }
           this.filterDocuments();
         } else {
           this.filterDocuments();

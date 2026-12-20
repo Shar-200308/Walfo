@@ -68,4 +68,18 @@ describe('DashboardComponent', () => {
     expect(component.activeFilter).toBe('all');
     expect(component.documentsData.length).toBe(2);
   });
+
+  it('should compute totalPages and clamp goToPage bounds', () => {
+    component.totalDocuments = 45;
+    expect(component.totalPages).toBe(3);
+
+    const getDataSpy = spyOn(component, 'getData');
+    component.goToPage(0);
+    component.goToPage(4);
+    component.goToPage(1);
+    expect(getDataSpy).not.toHaveBeenCalled();
+
+    component.goToPage(2);
+    expect(getDataSpy).toHaveBeenCalledWith(2);
+  });
 });

@@ -724,3 +724,25 @@ img, video, canvas {
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
 }
+
+.pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.pagination-btn {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 0.85rem;
+}
+
+.pagination-info {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}

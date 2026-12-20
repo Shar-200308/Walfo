@@ -171,6 +171,13 @@
                 </div>
               }
             </div>
+            @if (totalPages > 1) {
+              <div class="pagination-bar" role="navigation" aria-label="Document pagination">
+                <button type="button" class="vault-btn-secondary pagination-btn" (click)="goToPage(currentPage - 1)" [disabled]="currentPage <= 1 || isLoading">Previous</button>
+                <span class="pagination-info tabular-nums">Page {{ currentPage }} of {{ totalPages }}</span>
+                <button type="button" class="vault-btn-secondary pagination-btn" (click)="goToPage(currentPage + 1)" [disabled]="currentPage >= totalPages || isLoading">Next</button>
+              </div>
+            }
           </div>
         }
 

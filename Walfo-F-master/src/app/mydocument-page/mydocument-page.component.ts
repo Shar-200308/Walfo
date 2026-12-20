@@ -19,20 +19,38 @@ export class MydocumentPageComponent implements OnInit {
   show = false;
   noData = false;
   isLoading = true;
+  totalDocuments = 0;
+  currentPage = 1;
+  readonly PAGE_SIZE = 20;
 
   @ViewChild('Dialog') dialog: DialogComponent | any;
 
   constructor(private web: WebService) {
   }
 
-  getData() {
+  get totalPages(): number {
+    return Math.max(1, Math.ceil((this.totalDocuments || 0) / this.PAGE_SIZE));
+  }
+
+  goToPage(page: number) {
+    if (page < 1 || page > this.totalPages || page === this.currentPage || this.isLoading) return;
+    this.getData(page);
+  }
+
+  getData(page: number = 1) {
     this.isLoading = true;
-    this.web.getDocuments().subscribe({
+    this.web.getDocuments(page, this.PAGE_SIZE).subscribe({
       next: (response: any) => {
         const res = response;
         this.isLoading = false;
         if (res && res.status) {
           this.allDocuments = res.data || [];
+          this.totalDocuments = res.total ?? this.allDocuments.length;
+          this.currentPage = res.page ?? page;
+          if (this.allDocuments.length === 0 && this.currentPage > 1) {
+            this.getData(this.currentPage - 1);
+            return;
+          }
           this.filterDocuments();
         } else {
           this.filterDocuments();

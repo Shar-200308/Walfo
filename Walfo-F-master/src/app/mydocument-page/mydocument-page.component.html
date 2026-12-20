@@ -3,7 +3,7 @@
     <div class="page-header">
       <div class="title-group">
         <h1>My documents</h1>
-        <span class="count-pill tabular-nums">{{ allDocuments.length }} total</span>
+        <span class="count-pill tabular-nums">{{ totalDocuments || allDocuments.length }} total</span>
       </div>
       <a routerLink="/upload" class="vault-btn-primary">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -71,6 +71,13 @@
               </div>
             }
           </div>
+          @if (totalPages > 1) {
+            <div class="pagination-bar" role="navigation" aria-label="Document pagination">
+              <button type="button" class="vault-btn-secondary pagination-btn" (click)="goToPage(currentPage - 1)" [disabled]="currentPage <= 1 || isLoading">Previous</button>
+              <span class="pagination-info tabular-nums">Page {{ currentPage }} of {{ totalPages }}</span>
+              <button type="button" class="vault-btn-secondary pagination-btn" (click)="goToPage(currentPage + 1)" [disabled]="currentPage >= totalPages || isLoading">Next</button>
+            </div>
+          }
         }
 
         @if (noData) {
@@ -86,6 +93,13 @@
               <button type="button" class="vault-btn-secondary" (click)="clearSearchAndFilter()">Clear Filters</button>
             }
           </div>
+          @if (totalPages > 1) {
+            <div class="pagination-bar" role="navigation" aria-label="Document pagination">
+              <button type="button" class="vault-btn-secondary pagination-btn" (click)="goToPage(currentPage - 1)" [disabled]="currentPage <= 1 || isLoading">Previous</button>
+              <span class="pagination-info tabular-nums">Page {{ currentPage }} of {{ totalPages }}</span>
+              <button type="button" class="vault-btn-secondary pagination-btn" (click)="goToPage(currentPage + 1)" [disabled]="currentPage >= totalPages || isLoading">Next</button>
+            </div>
+          }
         }
       }
     </div>
