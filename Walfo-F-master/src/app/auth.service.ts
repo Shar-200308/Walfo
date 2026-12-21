@@ -9,12 +9,24 @@ import { catchError, map, timeout } from 'rxjs/operators';
 })
 export class AuthService implements CanActivate {
 
+  private justAuthenticatedAt = 0;
+
   constructor(public router: Router, private user: UserDetailsService) { }
+
+  markJustAuthenticated() {
+    this.justAuthenticatedAt = Date.now();
+  }
 
   canActivate(route: ActivatedRouteSnapshot, state: RouterStateSnapshot): Observable<boolean> {
     if (!this.user.isLoggedIn()) {
       this.router.navigate(['/login']);
       return of(false);
+    }
+
+    // Avoid a redundant blocking validate-token call immediately after OTP verification
+    if (Date.now() - this.justAuthenticatedAt < 15000) {
+      this.justAuthenticatedAt = 0;
+      return of(true);
     }
 
     return this.user.validateToken().pipe(

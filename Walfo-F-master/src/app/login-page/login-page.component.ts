@@ -1,6 +1,8 @@
 import { Component, ElementRef, ViewChild, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { FormControl, FormGroup, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
+import { timeout } from 'rxjs/operators';
+import { AuthService } from '../auth.service';
 import { WebService } from '../web.service';
 import { ToasterComponent } from '../toaster/toaster.component';
 
@@ -79,7 +81,7 @@ export class LoginPageComponent implements OnInit, OnDestroy {
 
   @ViewChild('toaster') toaster: ToasterComponent | any;
 
-  constructor(public router: Router, private web: WebService) {
+  constructor(public router: Router, private web: WebService, private auth: AuthService) {
     this.loginForm = new FormGroup({
       email: new FormControl('', [Validators.required, Validators.email]),
       password: new FormControl('', [Validators.required]),
@@ -824,7 +826,7 @@ export class LoginPageComponent implements OnInit, OnDestroy {
       email: (this.loginForm.value.email || '').trim().toLowerCase(),
       otp
     };
-    this.web.loginVerify(data).subscribe({
+    this.web.loginVerify(data).pipe(timeout(15000)).subscribe({
       next: (response: any) => {
         const res = response;
         if (res.status) {
@@ -840,8 +842,9 @@ export class LoginPageComponent implements OnInit, OnDestroy {
           localStorage.setItem('studentToken', res.token.trim());
           if (res.name) localStorage.setItem('nickname', res.name);
           if (res.user_id) localStorage.setItem('user_id', String(res.user_id));
+          this.auth.markJustAuthenticated();
+          this.verifyingOtp = false;
           this.router.navigate(['/dashboard']).then((navigated) => {
-            this.verifyingOtp = false;
             if (!navigated) {
               this.toaster.title = 'Navigation Error';
               this.toaster.message = 'OTP verified, but opening your dashboard failed. Please tap Verify & Open Vault again.';
@@ -850,7 +853,6 @@ export class LoginPageComponent implements OnInit, OnDestroy {
               this.toaster.showToaster();
             }
           }).catch(() => {
-            this.verifyingOtp = false;
             this.toaster.title = 'Navigation Error';
             this.toaster.message = 'OTP verified, but opening your dashboard failed. Please refresh and try again.';
             this.toaster.sIcon = false;
@@ -869,7 +871,15 @@ export class LoginPageComponent implements OnInit, OnDestroy {
       error: (err: any) => {
         this.verifyingOtp = false;
         this.toaster.title = 'Error';
-        this.toaster.message = err?.error?.message || err?.error?.detail || 'Verification failed. Please check OTP and try again.';
+        if (err?.name === 'TimeoutError') {
+          this.toaster.message = 'Verification timed out. Please check your connection and tap Verify again.';
+        } else if (err?.status === 0) {
+          this.toaster.message = 'Unable to reach the server. Please check your connection and try again.';
+        } else if (err?.status === 429) {
+          this.toaster.message = 'Too many attempts. Please wait a minute and try again.';
+        } else {
+          this.toaster.message = err?.error?.message || err?.error?.detail || 'Verification failed. Please check OTP and try again.';
+        }
         this.toaster.sIcon = false;
         this.toaster.isRed = true;
         this.toaster.showToaster();

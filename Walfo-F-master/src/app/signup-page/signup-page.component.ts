@@ -1,6 +1,8 @@
 import { Component, ElementRef, ViewChild, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { FormControl, FormGroup, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
+import { timeout } from 'rxjs/operators';
+import { AuthService } from '../auth.service';
 import { WebService } from '../web.service';
 import { ToasterComponent } from '../toaster/toaster.component';
 
@@ -55,7 +57,7 @@ export class SignupPageComponent implements OnInit, OnDestroy {
 
   @ViewChild('Toaster') toaster: ToasterComponent | any;
 
-  constructor(public router: Router, private web: WebService) {
+  constructor(public router: Router, private web: WebService, private auth: AuthService) {
     this.signupForm = new FormGroup({
       name: new FormControl('', [Validators.required]),
       email: new FormControl('', [Validators.required, Validators.email]),
@@ -511,7 +513,7 @@ export class SignupPageComponent implements OnInit, OnDestroy {
       face_descriptor: descriptorToSend,
       face_image: imageToSend
     };
-    this.web.verifyOtp(data).subscribe({
+    this.web.verifyOtp(data).pipe(timeout(15000)).subscribe({
       next: (response: any) => {
         this.verifyingOtp = false;
         const res = response;
@@ -534,6 +536,7 @@ export class SignupPageComponent implements OnInit, OnDestroy {
           localStorage.setItem('studentToken', res.token.trim());
           localStorage.setItem('nickname', (res.name || this.signupForm.value.name || '').trim());
           if (res.user_id) localStorage.setItem('user_id', String(res.user_id));
+          this.auth.markJustAuthenticated();
           this.welcomeTimeout1 = setTimeout(() => {
             this.welcome = true;
           }, 1000);
@@ -552,7 +555,15 @@ export class SignupPageComponent implements OnInit, OnDestroy {
       error: (err: any) => {
         this.verifyingOtp = false;
         this.toaster.title = 'Error';
-        this.toaster.message = err?.error?.message || err?.error?.detail || 'Verification failed. Please check OTP and try again.';
+        if (err?.name === 'TimeoutError') {
+          this.toaster.message = 'Verification timed out. Please check your connection and try again.';
+        } else if (err?.status === 0) {
+          this.toaster.message = 'Unable to reach the server. Please check your connection and try again.';
+        } else if (err?.status === 429) {
+          this.toaster.message = 'Too many attempts. Please wait a minute and try again.';
+        } else {
+          this.toaster.message = err?.error?.message || err?.error?.detail || 'Verification failed. Please check OTP and try again.';
+        }
         this.toaster.isRed = true;
         this.toaster.sIcon = false;
         this.toaster.showToaster();
