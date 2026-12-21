@@ -497,7 +497,15 @@ export class LoginPageComponent implements OnInit, OnDestroy {
         }
       }, (error: any) => {
         this.toaster.title = 'Error';
-        this.toaster.message = error?.error?.message || error?.error?.detail || 'Incorrect email or password.';
+        if (error?.status === 0) {
+          this.toaster.message = 'Unable to reach the server. Please check your connection or try again in a moment.';
+        } else if (error?.status === 429) {
+          this.toaster.message = 'Too many requests. Please wait a minute and try again.';
+        } else if (error?.status >= 500) {
+          this.toaster.message = 'Server is temporarily unavailable. Please try again shortly.';
+        } else {
+          this.toaster.message = error?.error?.message || error?.error?.detail || 'Incorrect email or password.';
+        }
         this.toaster.sIcon = false;
         this.toaster.isRed = true;
         this.toaster.showToaster();
