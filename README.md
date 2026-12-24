@@ -15,7 +15,6 @@ Walfo is a full-stack web application that lets students **securely store, manag
 - [Environment Variables](#-environment-variables)
 - [API Endpoints](#-api-endpoints)
 - [Authentication Flow](#-authentication-flow)
-- [Screenshots](#-screenshots)
 - [Deployment](#-deployment)
 - [Contributing](#-contributing)
 - [License](#-license)
@@ -26,15 +25,16 @@ Walfo is a full-stack web application that lets students **securely store, manag
 
 | Category | Details |
 |---|---|
-| **Authentication** | Email + OTP verification, password-based login with OTP confirmation |
-| **Face Recognition** | Face descriptor matching for biometric login (Euclidean distance threshold: `0.58`) |
-| **Anti-Spoofing** | Spoof attempt reporting and detection |
+| **Authentication** | Email + OTP verification with expiry & attempt lockout, password + face + OTP login |
+| **Face Recognition** | Face descriptor matching for biometric login (Euclidean distance threshold: `0.60`, configurable) |
+| **Anti-Spoofing** | Directional liveness challenge (LEFT / RIGHT / UP) and spoof attempt reporting |
 | **Document Management** | Upload, view (PDF preview), paginated listing, and delete documents |
 | **Cloud Storage** | All documents stored on Cloudinary (images & PDFs) |
-| **Password Recovery** | Forgot password flow with OTP-secured reset |
+| **Password Recovery** | Forgot password flow with OTP-secured reset and token revocation |
 | **CGPA Calculator** | Built-in academic CGPA calculator tool |
 | **Route Guards** | Token-validated route protection on all authenticated pages |
-| **Rate Limiting** | API throttling — 30 req/min (anonymous), 120 req/min (authenticated) |
+| **Rate Limiting** | API throttling — `30/min` (anonymous), `120/min` (authenticated), `10/min` (OTP) |
+| **Resilience** | Automatic timeout, retry on cold-start/network drops, and clear error feedback |
 
 ---
 
@@ -54,8 +54,10 @@ Walfo is a full-stack web application that lets students **securely store, manag
 | Django | 6.1 |
 | Django REST Framework | 3.18 |
 | Cloudinary | 1.48 |
-| SQLite | (default) |
-| python-dotenv | 1.2 |
+| **Database** | PostgreSQL (Neon) in production via `DATABASE_URL`; SQLite for local dev |
+| **Deployment** | Gunicorn + WhiteNoise on Render |
+| **Email** | Universal HTTP backend (Brevo / Resend) with SMTP fallback |
+| **python-dotenv** | 1.2 |
 
 ---
 
@@ -63,9 +65,10 @@ Walfo is a full-stack web application that lets students **securely store, manag
 
 - **Python** 3.10+
 - **Node.js** 18+ & **npm** 9+
-- **Angular CLI** 19 (`npm install -g @angular/cli`)
+- **Angular CLI** 22 (`npm install -g @angular/cli`)
+- A **PostgreSQL** database (e.g., [Neon](https://neon.tech/) free tier) for production persistence
 - A **Cloudinary** account (free tier works)
-- A **Gmail** account with an [App Password](https://support.google.com/accounts/answer/185833) for sending OTP emails
+- An email provider: **Brevo** or **Resend** API key (recommended for cloud hosts) or a **Gmail** account with an [App Password](https://support.google.com/accounts/answer/185833)
 
 ---
 
@@ -130,15 +133,26 @@ SECRET_KEY=your-secret-key-here
 DEBUG=True
 ALLOWED_HOSTS=127.0.0.1,localhost
 
-# OTP
+# Database (required in production for persistent accounts; falls back to SQLite locally)
+DATABASE_URL=postgresql://user:password@host/dbname?sslmode=require
+
+# OTP & Face Verification
 OTP_EXPIRY_MINUTES=10
+MAX_OTP_ATTEMPTS=5
+FACE_MATCH_THRESHOLD=0.60
 
 # Cloudinary
 CLOUDINARY_CLOUD_NAME=your_cloud_name
 CLOUDINARY_API_KEY=your_api_key
 CLOUDINARY_API_SECRET=your_api_secret
 
-# Email (Gmail SMTP)
+# Email — HTTP providers (recommended for Render / cloud hosts)
+BREVO_API_KEY=your_brevo_api_key
+BREVO_FROM_EMAIL=your-verified-sender@example.com
+RESEND_API_KEY=your_resend_api_key
+RESEND_FROM_EMAIL=Walfo <verified-sender@yourdomain.com>
+
+# Email — SMTP fallback (local dev)
 EMAIL_HOST_USER=your-email@gmail.com
 EMAIL_HOST_PASSWORD=your-app-password
 ```
@@ -224,16 +238,22 @@ All endpoints are prefixed with `/user/`.
 
 ## 🚢 Deployment
 
+### Health Check
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/` | Service health check (returns `status`, `database`, and `persistent` flags) |
+
 ### Frontend
-- Build for production: `ng build --configuration production`
-- Deploy the `dist/` folder to **Netlify**, **Vercel**, or any static host
+- Configured via `netlify.toml` (base: `Walfo-F-master`, publish: `dist/walfo-f/browser`, Node `24`)
+- Build for production: `npm run build`
+- Deployed on **Netlify** — auto-deploys on push to `main`
 - Update `environment.prod.ts` with your backend URL before building
 
 ### Backend
-- Set `DEBUG=False` in `.env`
-- Configure a production database (PostgreSQL recommended — `psycopg2-binary` is already included)
-- Use **Gunicorn** or **Daphne** as the WSGI/ASGI server
-- Deploy to **Railway**, **Render**, **Heroku**, or a VPS
+- Set `DEBUG=False`, a strong `SECRET_KEY`, and **`DATABASE_URL`** (Neon PostgreSQL) in Render environment variables
+- Do **not** rely on SQLite in production — Render's filesystem is ephemeral and wipes local data on restart/redeploy
+- Served via **Gunicorn** + **WhiteNoise** (`Procfile` / `build.sh`)
+- Verify persistence at `GET /` — confirm `"database": "postgresql"` and `"persistent": true`
 
 ---
 
@@ -254,5 +274,5 @@ This project is open source. Feel free to use and modify as needed.
 ---
 
 <p align="center">
-  Built with ❤️ using <strong>Angular 19</strong> & <strong>Django 6</strong>
+  Built with ❤️ using <strong>Angular 22</strong> & <strong>Django 6</strong>
 </p>
