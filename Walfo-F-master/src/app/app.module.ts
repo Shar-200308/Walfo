@@ -19,7 +19,6 @@ import { PageComponent } from './page/page.component';
 import { DialogComponent } from './dialog/dialog.component';
 import {IMAGE_CONFIG} from '@angular/common';
 import { PdfViewerComponent } from 'ng2-pdf-viewer';
-import { CgpaCalculatorComponent } from './cgpa-calculator/cgpa-calculator.component';
 import { ForgotPasswordComponent } from './forgot-password/forgot-password.component';
 
 
@@ -38,7 +37,6 @@ import { ForgotPasswordComponent } from './forgot-password/forgot-password.compo
     UploadDocumentComponent,
     PageComponent,
     DialogComponent,
-    CgpaCalculatorComponent,
     ForgotPasswordComponent
 
   ],

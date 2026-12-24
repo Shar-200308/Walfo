@@ -31,7 +31,6 @@ Walfo is a full-stack web application that lets students **securely store, manag
 | **Document Management** | Upload, view (PDF preview), paginated listing, and delete documents |
 | **Cloud Storage** | All documents stored on Cloudinary (images & PDFs) |
 | **Password Recovery** | Forgot password flow with OTP-secured reset and token revocation |
-| **CGPA Calculator** | Built-in academic CGPA calculator tool |
 | **Route Guards** | Token-validated route protection on all authenticated pages |
 | **Rate Limiting** | API throttling — `30/min` (anonymous), `120/min` (authenticated), `10/min` (OTP) |
 | **Resilience** | Automatic timeout, retry on cold-start/network drops, and clear error feedback |
@@ -232,7 +231,6 @@ All endpoints are prefixed with `/user/`.
 | `/dashboard` | User Dashboard | ✅ |
 | `/mydocuments` | My Documents | ✅ |
 | `/upload` | Upload Document | ✅ |
-| `/calculator` | CGPA Calculator | ✅ |
 
 ---
 
