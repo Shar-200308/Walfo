@@ -1,7 +1,8 @@
 import { Component, ElementRef, ViewChild, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { FormControl, FormGroup, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
-import { timeout } from 'rxjs/operators';
+import { throwError, timer } from 'rxjs';
+import { retry, timeout } from 'rxjs/operators';
 import { AuthService } from '../auth.service';
 import { WebService } from '../web.service';
 import { ToasterComponent } from '../toaster/toaster.component';
@@ -447,7 +448,18 @@ export class SignupPageComponent implements OnInit, OnDestroy {
         email: (raw.email || '').trim().toLowerCase(),
         password: raw.password
       };
-      this.web.createUser(formData).subscribe({
+      this.web.createUser(formData).pipe(
+        timeout(45000),
+        retry({
+          count: 1,
+          delay: (err: any) => {
+            if (err?.status === 0 || err?.status === 502 || err?.status === 504) {
+              return timer(2000);
+            }
+            return throwError(() => err);
+          }
+        })
+      ).subscribe({
         next: (response: any) => {
           this.loader = false;
           const res = response;
@@ -481,7 +493,21 @@ export class SignupPageComponent implements OnInit, OnDestroy {
         error: (err: any) => {
           this.loader = false;
           this.toaster.title = 'Error';
-          this.toaster.message = err?.error?.message || err?.error?.detail || 'Server error or request timed out. Please try again.';
+          const rawMsg = err?.error?.message || err?.error?.detail || '';
+          const isFetchFailure = typeof rawMsg === 'string' && /failed to fetch|networkerror|load failed/i.test(rawMsg);
+          if (err?.name === 'TimeoutError') {
+            this.toaster.message = 'Request timed out while contacting the server. Please try again in a few seconds.';
+          } else if (err?.status === 0 || isFetchFailure) {
+            this.toaster.message = 'Unable to reach the server. Please check your internet connection or try again in a moment.';
+          } else if (err?.status === 429) {
+            this.toaster.message = 'Too many attempts. Please wait a minute and try again.';
+          } else if (err?.status === 503) {
+            this.toaster.message = rawMsg || 'Unable to deliver OTP email right now. Please try again later.';
+          } else if (err?.status >= 500) {
+            this.toaster.message = 'Server is temporarily unavailable. Please try again shortly.';
+          } else {
+            this.toaster.message = rawMsg || 'Server error or request timed out. Please try again.';
+          }
           this.toaster.isRed = true;
           this.toaster.sIcon = false;
           this.toaster.showToaster();
@@ -555,14 +581,16 @@ export class SignupPageComponent implements OnInit, OnDestroy {
       error: (err: any) => {
         this.verifyingOtp = false;
         this.toaster.title = 'Error';
+        const rawMsg = err?.error?.message || err?.error?.detail || '';
+        const isFetchFailure = typeof rawMsg === 'string' && /failed to fetch|networkerror|load failed/i.test(rawMsg);
         if (err?.name === 'TimeoutError') {
           this.toaster.message = 'Verification timed out. Please check your connection and try again.';
-        } else if (err?.status === 0) {
+        } else if (err?.status === 0 || isFetchFailure) {
           this.toaster.message = 'Unable to reach the server. Please check your connection and try again.';
         } else if (err?.status === 429) {
           this.toaster.message = 'Too many attempts. Please wait a minute and try again.';
         } else {
-          this.toaster.message = err?.error?.message || err?.error?.detail || 'Verification failed. Please check OTP and try again.';
+          this.toaster.message = rawMsg || 'Verification failed. Please check OTP and try again.';
         }
         this.toaster.isRed = true;
         this.toaster.sIcon = false;

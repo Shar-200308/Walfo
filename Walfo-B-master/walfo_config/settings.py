@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
 import os
+import warnings
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -157,6 +158,14 @@ if DATABASE_URL and DATABASE_URL.startswith(('postgres://', 'postgresql://')):
         }
     }
 else:
+    if not DEBUG:
+        warnings.warn(
+            "DATABASE_URL is not set in production — falling back to local SQLite "
+            "(db.sqlite3). On ephemeral hosts like Render, all users and data will "
+            "be wiped on restart/redeploy. Set DATABASE_URL to a PostgreSQL database.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.sqlite3',

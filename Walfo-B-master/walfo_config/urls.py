@@ -24,9 +24,12 @@ def health_check(request):
         from django.db import connection
         with connection.cursor() as cursor:
             cursor.execute("SELECT 1")
+        is_postgres = connection.vendor == 'postgresql'
         return JsonResponse({
             "status": "healthy",
             "service": "Walfo API",
+            "database": connection.vendor,
+            "persistent": is_postgres,
         })
     except Exception:
         return JsonResponse({

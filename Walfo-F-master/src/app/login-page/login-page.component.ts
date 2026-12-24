@@ -479,7 +479,7 @@ export class LoginPageComponent implements OnInit, OnDestroy {
         email: (raw.email || '').trim().toLowerCase(),
         password: raw.password
       };
-      this.web.verifyCredentials(formData).subscribe((response: any) => {
+      this.web.verifyCredentials(formData).pipe(timeout(45000)).subscribe((response: any) => {
         const res = response;
         if (res.status) {
           this.loader = false;
@@ -499,14 +499,18 @@ export class LoginPageComponent implements OnInit, OnDestroy {
         }
       }, (error: any) => {
         this.toaster.title = 'Error';
-        if (error?.status === 0) {
+        const rawMsg = error?.error?.message || error?.error?.detail || '';
+        const isFetchFailure = typeof rawMsg === 'string' && /failed to fetch|networkerror|load failed/i.test(rawMsg);
+        if (error?.name === 'TimeoutError') {
+          this.toaster.message = 'Request timed out while contacting the server. Please try again.';
+        } else if (error?.status === 0 || isFetchFailure) {
           this.toaster.message = 'Unable to reach the server. Please check your connection or try again in a moment.';
         } else if (error?.status === 429) {
           this.toaster.message = 'Too many requests. Please wait a minute and try again.';
         } else if (error?.status >= 500) {
           this.toaster.message = 'Server is temporarily unavailable. Please try again shortly.';
         } else {
-          this.toaster.message = error?.error?.message || error?.error?.detail || 'Incorrect email or password.';
+          this.toaster.message = rawMsg || 'Incorrect email or password.';
         }
         this.toaster.sIcon = false;
         this.toaster.isRed = true;
