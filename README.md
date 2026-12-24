@@ -8,7 +8,6 @@ Walfo is a full-stack web application that lets students **securely store, manag
 
 - [Features](#-features)
 - [Tech Stack](#-tech-stack)
-- [Project Structure](#-project-structure)
 - [Prerequisites](#-prerequisites)
 - [Getting Started](#-getting-started)
   - [Backend Setup](#1-backend-setup-django)
@@ -57,60 +56,6 @@ Walfo is a full-stack web application that lets students **securely store, manag
 | Cloudinary | 1.48 |
 | SQLite | (default) |
 | python-dotenv | 1.2 |
-
----
-
-## 📁 Project Structure
-
-```
-walfo/
-├── Walfo-F-master/                 # Angular Frontend
-│   ├── src/
-│   │   ├── app/
-│   │   │   ├── login-page/         # Login with OTP + face recognition
-│   │   │   ├── signup-page/        # User registration with OTP
-│   │   │   ├── forgot-password/    # Password recovery flow
-│   │   │   ├── dashboard/          # User dashboard (protected)
-│   │   │   ├── mydocument-page/    # Document listing & preview
-│   │   │   ├── upload-document/    # Document upload form
-│   │   │   ├── cgpa-calculator/    # CGPA calculator tool
-│   │   │   ├── home/               # Landing page
-│   │   │   ├── welcome-page/       # Welcome screen
-│   │   │   ├── header/             # App header
-│   │   │   ├── navbar/             # Navigation bar
-│   │   │   ├── dialog/             # Modal dialogs
-│   │   │   ├── toaster/            # Toast notifications
-│   │   │   ├── page/               # Page wrapper component
-│   │   │   ├── auth.service.ts     # Route guard (token validation)
-│   │   │   ├── web.service.ts      # HTTP API service
-│   │   │   ├── user-details.service.ts  # User state management
-│   │   │   └── app-routing.module.ts    # Route definitions
-│   │   └── environments/
-│   │       ├── environment.ts           # Dev config
-│   │       └── environment.prod.ts      # Prod config
-│   ├── angular.json
-│   └── package.json
-│
-├── Walfo-B-master/                 # Django Backend
-│   ├── walfo_config/               # Django project settings
-│   │   ├── settings.py
-│   │   ├── urls.py
-│   │   ├── wsgi.py
-│   │   └── asgi.py
-│   ├── users/                      # Main app
-│   │   ├── models.py               # User, CurrentWork (OTP), Students_documents
-│   │   ├── views.py                # All API view functions
-│   │   ├── serializers.py          # DRF serializers
-│   │   ├── urls.py                 # API URL patterns
-│   │   └── utils.py                # Helper utilities
-│   ├── storages/                   # File storage config
-│   ├── manage.py
-│   ├── requirements.txt
-│   ├── .env                        # Environment variables (DO NOT COMMIT)
-│   └── db.sqlite3                  # SQLite database
-│
-└── README.md                       # ← You are here
-```
 
 ---
 
